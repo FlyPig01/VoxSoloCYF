@@ -1,0 +1,1 @@
+"""Headless voice conversion worker."""

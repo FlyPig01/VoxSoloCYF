@@ -1,0 +1,11 @@
+# Windows x64, CPython 3.12. Install the CUDA pair from the cu118 index.
+torch==2.7.1+cu118
+torchaudio==2.7.1+cu118
+faiss-cpu==1.13.0
+numpy==1.26.4
+transformers==4.49.0
+librosa>=0.10.2,<0.11
+praat-parselmouth>=0.4.5,<1
+scipy>=1.13.1,<2
+soundfile>=0.13,<1
+pyinstaller==6.21.0

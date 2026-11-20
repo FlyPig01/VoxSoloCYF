@@ -1,0 +1,62 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""Independent inference/audio process; deliberately contains no Qt UI."""
+import os
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
+
+repo = Path(SPECPATH).resolve().parent
+upstream = Path(os.environ.get("VOXSOLO_UPSTREAM_ROOT", str(repo / ".work/phase1/rvc"))).resolve()
+datas = [(str(upstream / "i18n/locale"), "i18n/locale")]
+binaries = []
+hiddenimports = [
+    "voxsolo.backend.engines.rvc", "infer.rtrvc", "infer.hubert", "infer.rmvpe",
+    "infer.module.models", "i18n.i18n", "configs.config",
+    "tools.cuda_graph", "tools.file_io", "safetensors.torch",
+]
+
+for package in ("librosa", "faiss", "soundfile", "sounddevice"):
+    package_datas, package_binaries, package_imports = collect_all(package)
+    datas += package_datas
+    binaries += package_binaries
+    hiddenimports += package_imports
+
+for package in ("transformers", "huggingface_hub", "tokenizers", "safetensors"):
+    datas += collect_data_files(package)
+for package in (
+    "transformers.models.auto", "transformers.models.hubert",
+    "transformers.models.wav2vec2", "transformers.generation",
+):
+    hiddenimports += collect_submodules(package)
+for distribution in (
+    "transformers", "huggingface-hub", "tokenizers", "safetensors", "torch",
+    "torchaudio", "filelock", "numpy", "packaging", "PyYAML", "regex", "requests", "tqdm",
+):
+    datas += copy_metadata(distribution)
+
+a = Analysis(
+    [str(repo / "src/voxsolo/backend/main.py")],
+    pathex=[str(repo / "src"), str(upstream)],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[
+        "voxsolo.frontend", "PySide6", "PyQt6", "PyQt5", "PySide2",
+        "gradio", "FreeSimpleGUI", "tkinter", "torchfcpe", "infer.fcpe",
+    ],
+    noarchive=False,
+    optimize=0,
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz, a.scripts, [],
+    exclude_binaries=True,
+    name="VoxSoloWorker",
+    console=False,
+    contents_directory="runtime",
+    upx=False,
+)
+coll = COLLECT(exe, a.binaries, a.datas, name="worker", upx=False)

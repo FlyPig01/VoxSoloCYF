@@ -1,0 +1,1 @@
+"""VoxSoloCYF desktop voice conversion."""

@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "purpose": "Pinned development fixtures for phase-one RVC GPU inference; not an approved release voice pack.",
+  "upstream_checkout": ".work/phase1/rvc",
+  "upstream_commit": "8f2fdbf483955f924b4c87ab34919170d0b704ed",
+  "report": ".work/phase1/rvc/assets/STAGING_REPORT.json",
+  "source_notes": [
+    {
+      "source": "lj1995/VoiceConversionWebUI",
+      "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
+      "url": "https://huggingface.co/lj1995/VoiceConversionWebUI",
+      "license_note": "Repository metadata declares MIT. Preserve the staged upstream notice. Do not treat this declaration as a completed license/provenance review of every upstream weight before release.",
+      "checksum_note": "Large-file SHA-256 values are Hugging Face LFS object IDs from the pinned tree API. The two JSON files were checked against their pinned Git blob SHA-1 before recording SHA-256."
+    },
+    {
+      "source": "Nekochu/RVC-VCTK_Voice-sample",
+      "revision": "005c2f948ee9dafd7e3aa7f261b4c3a24beebeef",
+      "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/tree/005c2f948ee9dafd7e3aa7f261b4c3a24beebeef/F/p231/rmvpe",
+      "license_note": "Pinned model card declares Apache-2.0 and identifies CSTR-Edinburgh/VCTK as the dataset. Female speaker p231 is a development fixture, not the final sound-quality-approved release voice. Preserve the model card and review dataset/model attribution before distribution.",
+      "checksum_note": "Both SHA-256 values match the pinned repository's LFS object IDs."
+    },
+    {
+      "source": "librosa example audio / LibriSpeech SLR12",
+      "url": "https://librosa.org/data/audio/5703-47212-0000.hq.ogg",
+      "checksum_source": "https://raw.githubusercontent.com/librosa/librosa/0.11.0/librosa/util/example_data/registry.txt",
+      "license_note": "Ashiel Mystery - A Detective Story, chapter 2, narrated by Garth Comira. From LibriSpeech SLR12, https://www.openslr.org/12/. CC-BY 4.0, https://creativecommons.org/licenses/by/4.0/. Original .ogg is unchanged; any derived WAV is format-converted test audio. Attribution is also staged as the matching .txt file."
+    }
+  ],
+  "assets": [
+    {
+      "id": "hubert_config",
+      "destination": ".work/phase1/rvc/assets/hubert_base/config.json",
+      "size": 1492,
+      "sha256": "0346950779dfb7f9316fa74ed846e2b8a22a08eedfdc5387b73f327cb1a4a7cf",
+      "git_blob_sha1": "6f40f9bd2481c05c03d59f2b36f016fedc386187",
+      "repository": "lj1995/VoiceConversionWebUI",
+      "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
+      "source_path": "hubert_base/config.json",
+      "endpoint": "raw"
+    },
+    {
+      "id": "hubert_preprocessor",
+      "destination": ".work/phase1/rvc/assets/hubert_base/preprocessor_config.json",
+      "size": 225,
+      "sha256": "7c1976a680fb7acc757cd36fb08eef878fa36c70b4c9d2d595df9c608bbbbf0e",
+      "git_blob_sha1": "3cb012fae1b439d92a815fec1c09fa0ce19fd6bf",
+      "repository": "lj1995/VoiceConversionWebUI",
+      "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
+      "source_path": "hubert_base/preprocessor_config.json",
+      "endpoint": "raw"
+    },
+    {
+      "id": "hubert_weights",
+      "destination": ".work/phase1/rvc/assets/hubert_base/pytorch_model.bin",
+      "size": 189206711,
+      "sha256": "cc8c20f4b90a520757260197a3ff2505705a7adbd20ad9eeaa4e1a9b38442ef5",
+      "repository": "lj1995/VoiceConversionWebUI",
+      "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
+      "source_path": "hubert_base/pytorch_model.bin"
+    },
+    {
+      "id": "rmvpe_weights",
+      "destination": ".work/phase1/rvc/assets/rmvpe/rmvpe.pt",
+      "size": 181184272,
+      "sha256": "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193",
+      "repository": "lj1995/VoiceConversionWebUI",
+      "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
+      "source_path": "rmvpe.pt"
+    },
+    {
+      "id": "voice_p231",
+      "destination": ".work/phase1/rvc/assets/weights/Fp231rmvpe.pth",
+      "size": 55224656,
+      "sha256": "12f819e129c6e48779439e491b85593b8819d094f751c3515ea13be6bd8b5a59",
+      "repository": "Nekochu/RVC-VCTK_Voice-sample",
+      "revision": "005c2f948ee9dafd7e3aa7f261b4c3a24beebeef",
+      "source_path": "F/p231/rmvpe/Fp231rmvpe.pth"
+    },
+    {
+      "id": "voice_p231_index",
+      "destination": ".work/phase1/rvc/assets/indices/added_IVF1216_Flat_nprobe_1_Fp231rmvpe_v2.index",
+      "size": 149879099,
+      "sha256": "14c3a6fb421ed0c77654bb9ed5778307ff0204d7b047b6bbe37922af42f601ab",
+      "repository": "Nekochu/RVC-VCTK_Voice-sample",
+      "revision": "005c2f948ee9dafd7e3aa7f261b4c3a24beebeef",
+      "source_path": "F/p231/rmvpe/added_IVF1216_Flat_nprobe_1_Fp231rmvpe_v2.index"
+    },
+    {
+      "id": "voice_p231_model_card",
+      "destination": ".work/phase1/rvc/assets/licenses/VCTK_p231_MODEL_CARD.md",
+      "size": 900,
+      "sha256": "654a545cf34753ce1f00527e33f3275daf7b759a1000e5c1421ac88b008b0e15",
+      "repository": "Nekochu/RVC-VCTK_Voice-sample",
+      "revision": "005c2f948ee9dafd7e3aa7f261b4c3a24beebeef",
+      "source_path": "README.md",
+      "endpoint": "raw"
+    },
+    {
+      "id": "rvc_upstream_notice",
+      "destination": ".work/phase1/rvc/assets/licenses/RVC_UPSTREAM_NOTICE.txt",
+      "size": 2150,
+      "sha256": "364d04d646ecb3ffcfc39426eb746f6c24c76e3d8b264ff06b8a91f091530e0c",
+      "repository": "lj1995/VoiceConversionWebUI",
+      "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
+      "source_path": "使用需遵守的协议-LICENSE.txt",
+      "endpoint": "raw"
+    },
+    {
+      "id": "speech_sample",
+      "destination": ".work/phase1/samples/5703-47212-0000.hq.ogg",
+      "size": 74634,
+      "sha256": "f09254a0daf4b14b292868d46dc2e3c8e158d19fafff739ad4c3931e2ce7b1b0",
+      "urls": ["https://librosa.org/data/audio/5703-47212-0000.hq.ogg"]
+    },
+    {
+      "id": "speech_attribution",
+      "destination": ".work/phase1/samples/5703-47212-0000.txt",
+      "size": 194,
+      "sha256": "1c5bd5eb792ff0d2fbe895e3a3dd0acf3beb48ee364e64e12cde3a646304a9f4",
+      "urls": ["https://librosa.org/data/audio/5703-47212-0000.txt"]
+    }
+  ]
+}

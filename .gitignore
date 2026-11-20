@@ -1,0 +1,29 @@
+# Local runtimes, downloaded assets and build outputs
+/.venv/
+/.venv-*/
+/.work/
+/build/
+/dist/
+/models/
+/recordings/
+/data/
+*.pth
+*.pt
+*.index
+*.safetensors
+*.whl
+
+# Python caches and machine-local files
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.log
+*.part
+.env
+.env.*
+!.env.example
+Thumbs.db
+Desktop.ini
