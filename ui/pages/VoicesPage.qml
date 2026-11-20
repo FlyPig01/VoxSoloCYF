@@ -24,19 +24,20 @@ Item {
                 anchors.fill: parent; anchors.margins: 25; spacing: 21
                 Rectangle {
                     width: 68; height: 68; radius: 18; color: T.Theme.accentTint
-                    Text { anchors.centerIn: parent; text: "声"; color: T.Theme.accent; font.pixelSize: 24; font.weight: Font.DemiBold }
+                    Glyph { anchors.centerIn: parent; name: "wave"; stroke: T.Theme.accent; width: 35; height: 35; lineWidth: 2.2 }
                 }
                 ColumnLayout {
                     spacing: 9
                     RowLayout {
                         Text { text: page.vm.voiceName !== undefined ? page.vm.voiceName : "p231 · 女声"; color: T.Theme.text; font.pixelSize: 19; font.weight: Font.DemiBold }
-                        Rectangle { width: 64; height: 23; radius: 5; color: T.Theme.accentTint; Text { anchors.centerIn: parent; text: "当前使用"; color: T.Theme.accent; font.pixelSize: 10 } }
+                        Glyph { name: "check"; stroke: T.Theme.accent; width: 16; height: 16 }
+                        Text { text: "正在使用"; color: T.Theme.accent; font.pixelSize: 11; font.weight: Font.DemiBold }
                     }
                     Text { text: page.vm.voiceDescription !== undefined ? page.vm.voiceDescription : "VCTK p231 · 可调整音高"; color: T.Theme.secondary; font.pixelSize: 11 }
                     Text { text: "来源：Nekochu / VCTK　·　Apache 2.0"; color: T.Theme.muted; font.pixelSize: 10 }
                 }
                 Item { Layout.fillWidth: true }
-                StudioButton { text: "去试听"; onClicked: page.navigate(2) }
+                StudioButton { text: "试听"; iconName: "headphones"; tone: "subtle"; onClicked: page.navigate(2) }
             }
         }
         Panel {
@@ -46,7 +47,7 @@ Item {
                 RowLayout {
                     Text { text: "导入其他音色"; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
                     Item { Layout.fillWidth: true }
-                    StudioButton { text: "导入音色"; enabled: page.canImport; onClicked: { if (page.vm.importVoice !== undefined) page.vm.importVoice(); } }
+                    StudioButton { text: "导入音色"; iconName: "download"; enabled: page.canImport; onClicked: { if (page.vm.importVoice !== undefined) page.vm.importVoice(); } }
                 }
                 Text { text: "需要受支持的 RVC 音色权重（.pth），以及匹配的检索索引（.index，如该音色提供）。"; color: T.Theme.secondary; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.Wrap }
                 Text { text: page.canImport ? "请选择来源明确、你有权使用的音色文件。" : "模型导入尚未开放。当前可以使用随软件附带的音色。"; color: T.Theme.muted; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.Wrap }

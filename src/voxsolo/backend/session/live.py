@@ -2,6 +2,7 @@
 
 from collections import deque
 from contextlib import ExitStack
+from threading import Event
 from time import perf_counter
 
 import numpy as np
@@ -50,6 +51,7 @@ class LiveSession:
 
     def run(self, input_device, output_device, monitor_device, ready):
         block = np.empty(self.frames, dtype=np.float32)
+        first_output_reported = False
         try:
             with ExitStack() as stack:
                 source = stack.enter_context(self.audio.capture(input_device, self.push_input))
@@ -60,6 +62,7 @@ class LiveSession:
                     playback = stack.enter_context(self.audio.playback(device, sink.fill))
                     self.outputs.append((playback, sink))
                 ready()
+                audio_ready_at = perf_counter()
                 last_update = perf_counter()
                 last_block = last_update
                 input_level = output_level = 0.0
@@ -83,6 +86,11 @@ class LiveSession:
                         input_level = float(np.max(np.abs(block)))
                         output_level = float(np.max(np.abs(result)))
                         self.emit("levels", {"input": input_level, "output": output_level})
+                        if not first_output_reported and any(sink.first_output.is_set() for _, sink in self.outputs):
+                            first_output_reported = True
+                            self.emit("stage", {"stage": "first_audio", "status": "complete",
+                                                 "elapsed_ms": round((perf_counter() - audio_ready_at) * 1000, 2),
+                                                 "message": "首段变声音频已输出"})
                     elif perf_counter() - last_block > 3:
                         raise RuntimeError("采集设备未继续送出样本，请检查麦克风")
                     else:
@@ -102,6 +110,7 @@ class OutputBuffer:
         self.ready = False
         self.underrun = 0
         self.underflow = 0
+        self.first_output = Event()
 
     def fill(self, target, underflow):
         target.fill(0)
@@ -113,6 +122,8 @@ class OutputBuffer:
         self.ready = True
         self.underflow += int(underflow)
         count = self.buffer.read_into(target)
+        if count:
+            self.first_output.set()
         if count < len(target):
             self.underrun += len(target) - count
             self.ready = False

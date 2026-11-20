@@ -37,23 +37,90 @@ ApplicationWindow {
                 Image { source: "assets/app-icon.svg"; Layout.preferredWidth: 30; Layout.preferredHeight: 30; sourceSize.width: 60; sourceSize.height: 60 }
                 Text { text: "VoxSoloCYF"; color: T.Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold }
             }
-            Repeater {
-                model: [{name:"首页",icon:"⌂"},{name:"音色库",icon:"≋"},{name:"试听",icon:"◉"},
-                        {name:"文件转换",icon:"↗"},{name:"训练",icon:"⊞"},{name:"设置",icon:"⚙"}]
-                delegate: Rectangle {
-                    required property int index
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 44
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: navigation.implicitHeight
+                Rectangle {
+                    y: window.page * (height + navigation.spacing)
+                    width: parent.width
+                    height: 44
                     radius: 8
-                    color: window.page === index ? T.Theme.accentTint : navMouse.containsMouse ? T.Theme.subtle : "transparent"
-                    RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 15; spacing: 12
-                        NavIcon { kind: index; stroke: window.page === index ? T.Theme.accent : T.Theme.secondary; Layout.preferredWidth: 19; Layout.preferredHeight: 20 }
-                        Text { text: modelData.name; color: window.page === index ? T.Theme.accent : T.Theme.secondary; font.pixelSize: 13; font.weight: window.page === index ? Font.DemiBold : Font.Normal }
-                        Item { Layout.fillWidth: true }
+                    color: T.Theme.accentTint
+                    Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 5
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 3; height: 23; radius: 2
+                        color: T.Theme.accent
                     }
-                    MouseArea { id: navMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.page = index }
+                }
+                ColumnLayout {
+                    id: navigation
+                    anchors.fill: parent
+                    spacing: 6
+
+                    Repeater {
+                        model: ["首页", "音色库", "试听", "音频变声", "训练", "设置"]
+                        delegate: Button {
+                            id: navButton
+                            required property int index
+                            required property string modelData
+                            readonly property bool current: window.page === index
+                            objectName: "navigation-" + index
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 44
+                            leftPadding: 20
+                            rightPadding: 10
+                            hoverEnabled: true
+                            Accessible.name: modelData
+                            Accessible.checkable: true
+                            Accessible.checked: current
+                            onClicked: window.page = index
+                            Keys.onReturnPressed: window.page = index
+                            Keys.onEnterPressed: window.page = index
+
+                            contentItem: RowLayout {
+                                spacing: 11
+                                transform: Translate {
+                                    x: navButton.down ? 1 : navButton.hovered || navButton.visualFocus ? 4 : 0
+                                    Behavior on x { NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
+                                }
+                                NavIcon {
+                                    kind: navButton.index
+                                    stroke: navButton.current ? T.Theme.accent : T.Theme.secondary
+                                    Layout.preferredWidth: 19; Layout.preferredHeight: 20
+                                    scale: navButton.down ? 0.95 : navButton.hovered || navButton.visualFocus ? 1.14 : 1
+                                    Behavior on scale { NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
+                                }
+                                Text {
+                                    text: navButton.modelData
+                                    color: navButton.current ? T.Theme.accent : T.Theme.secondary
+                                    font.pixelSize: 13
+                                    font.weight: navButton.current ? Font.DemiBold : Font.Normal
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+                            background: Item {
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 8
+                                    color: T.Theme.subtle
+                                    opacity: navButton.hovered && !navButton.current ? 1 : 0
+                                    Behavior on opacity { NumberAnimation { duration: 130 } }
+                                }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 8
+                                    color: "transparent"
+                                    visible: navButton.visualFocus
+                                    border.width: 2
+                                    border.color: T.Theme.accent
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Item { Layout.fillHeight: true }
@@ -79,6 +146,7 @@ ApplicationWindow {
         spacing: 20
         StackLayout {
             id: pages
+            objectName: "pageStack"
             currentIndex: window.page
             Layout.fillWidth: true
             Layout.fillHeight: true

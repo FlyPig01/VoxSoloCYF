@@ -9,7 +9,7 @@ Item {
     objectName: "settingsPage"
     required property var vm
     property bool advanced: false
-    readonly property bool adjustable: ["running", "loading", "recording", "playing"].indexOf(vm.state) < 0
+    readonly property bool adjustable: ["running", "preparing", "cancelling", "stopping", "loading", "recording", "playing"].indexOf(vm.state) < 0
 
     function supportedBlocks() {
         var values = vm.supportedBlocks !== undefined ? vm.supportedBlocks : [250];
@@ -40,9 +40,10 @@ Item {
                     ColumnLayout {
                         anchors.fill: parent; anchors.margins: 23; spacing: 17
                         RowLayout {
+                            Glyph { name: "microphone"; stroke: T.Theme.accent; width: 19; height: 19 }
                             Text { text: "音频设备"; color: T.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
                             Item { Layout.fillWidth: true }
-                            StudioButton { text: "刷新设备"; compact: true; tone: "subtle"; enabled: page.adjustable; onClicked: page.vm.refreshDevices() }
+                            StudioButton { text: "刷新设备"; iconName: "retry"; compact: true; tone: "subtle"; enabled: page.adjustable; onClicked: page.vm.refreshDevices() }
                         }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 18
@@ -59,14 +60,17 @@ Item {
                     Layout.fillWidth: true; implicitHeight: 186
                     ColumnLayout {
                         anchors.fill: parent; anchors.margins: 23; spacing: 17
-                        Text { text: "声音"; color: T.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
+                        RowLayout {
+                            Glyph { name: "wave"; stroke: T.Theme.accent; width: 19; height: 19 }
+                            Text { text: "声音"; color: T.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
+                        }
                         RowLayout {
                             Text { text: "音高调整"; color: T.Theme.text; font.pixelSize: 12 }
                             Item { Layout.fillWidth: true }
                             Slider {
                                 id: pitch
                                 from: -12; to: 12; stepSize: 1; value: page.vm.pitch
-                                enabled: ["loading", "recording", "playing"].indexOf(page.vm.state) < 0
+                                enabled: page.adjustable
                                 Layout.preferredWidth: 215
                                 onMoved: page.vm.setPitch(Math.round(value))
                                 background: Rectangle { x: pitch.leftPadding; y: pitch.topPadding + pitch.availableHeight / 2 - 2; width: pitch.availableWidth; height: 4; radius: 2; color: "#DFE8E3"; Rectangle { width: pitch.visualPosition * parent.width; height: parent.height; radius: 2; color: T.Theme.accent } }
@@ -75,7 +79,11 @@ Item {
                             Text { text: (page.vm.pitch > 0 ? "+" : "") + page.vm.pitch + " 半音"; color: T.Theme.accent; font.pixelSize: 12; Layout.preferredWidth: 63; horizontalAlignment: Text.AlignRight }
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border }
-                        RowLayout { Text { text: "全局快捷键"; color: T.Theme.text; font.pixelSize: 12 } Item { Layout.fillWidth: true } Text { text: "尚未开放"; color: T.Theme.muted; font.pixelSize: 11 } }
+                        RowLayout {
+                            Text { text: "快捷键"; color: T.Theme.text; font.pixelSize: 12 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: "尚未开放"; color: T.Theme.muted; font.pixelSize: 11 }
+                        }
                     }
                 }
                 Panel {
@@ -84,10 +92,13 @@ Item {
                         anchors.fill: parent; anchors.margins: 23; spacing: 20
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 9
-                            Text { text: "数据位置"; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            RowLayout {
+                                Glyph { name: "folder"; stroke: T.Theme.accent; width: 18; height: 18 }
+                                Text { text: "数据位置"; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            }
                             Text { text: page.vm.dataDirectory; color: T.Theme.secondary; font.pixelSize: 10; elide: Text.ElideMiddle; Layout.fillWidth: true }
                         }
-                        StudioButton { text: "打开文件夹"; onClicked: page.vm.openDataDirectory() }
+                        StudioButton { text: "打开文件夹"; iconName: "folder"; onClicked: page.vm.openDataDirectory() }
                     }
                 }
                 Panel {
@@ -99,9 +110,12 @@ Item {
                         anchors.margins: 23
                         spacing: 21
                         RowLayout {
-                            Text { text: "高级与诊断"; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            RowLayout {
+                                Glyph { name: "settings"; stroke: T.Theme.accent; width: 18; height: 18 }
+                                Text { text: "高级与诊断"; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            }
                             Item { Layout.fillWidth: true }
-                            StudioButton { text: page.advanced ? "收起  ↑" : "展开  ↓"; compact: true; tone: "subtle"; onClicked: page.advanced = !page.advanced }
+                            StudioButton { text: page.advanced ? "收起" : "展开"; iconName: page.advanced ? "chevronUp" : "chevronDown"; compact: true; tone: "subtle"; onClicked: page.advanced = !page.advanced }
                         }
                         ColumnLayout {
                             visible: page.advanced
@@ -121,8 +135,8 @@ Item {
                                 Metric { label: "输入队列峰值"; value: page.metric("input_queue_max"); unit: ""; Layout.fillWidth: true }
                             }
                             Text { text: "块处理耗时不包含全部设备与应用延迟。未运行时，保留最近一次会话的数据。"; color: T.Theme.muted; font.pixelSize: 10; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                            LevelMeter { Layout.fillWidth: true; level: page.vm.inputLevel; label: "输入" }
-                            LevelMeter { Layout.fillWidth: true; level: page.vm.outputLevel; label: "输出" }
+                            LevelMeter { Layout.fillWidth: true; level: page.vm.inputLevel; label: "输入"; activeColor: T.Theme.audioCyan }
+                            LevelMeter { Layout.fillWidth: true; level: page.vm.outputLevel; label: "输出"; activeColor: T.Theme.accent }
                             Text {
                                 visible: page.vm.diagnosticsText !== undefined && page.vm.diagnosticsText.length > 0
                                 text: page.vm.diagnosticsText !== undefined ? page.vm.diagnosticsText : ""
@@ -130,8 +144,8 @@ Item {
                                 wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                             RowLayout {
-                                StudioButton { text: "导出诊断报告"; enabled: page.vm.exportDiagnostics !== undefined; onClicked: page.vm.exportDiagnostics() }
-                                StudioButton { text: "打开日志"; enabled: page.vm.openLogsDirectory !== undefined; onClicked: page.vm.openLogsDirectory() }
+                                StudioButton { text: "导出诊断报告"; iconName: "download"; enabled: page.vm.exportDiagnostics !== undefined; onClicked: page.vm.exportDiagnostics() }
+                                StudioButton { text: "打开日志"; iconName: "folder"; enabled: page.vm.openLogsDirectory !== undefined; onClicked: page.vm.openLogsDirectory() }
                                 Item { Layout.fillWidth: true }
                             }
                         }

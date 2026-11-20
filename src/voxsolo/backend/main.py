@@ -35,6 +35,10 @@ class Worker:
         self.job = self.session = self.engine = None
         self.samples = {}
         self.engine_block_ms = None
+        self.engine_warmed = False
+        self.active_operation = ""
+        self.current_state = "idle"
+        self.stop_requested_at = None
         self.hello_complete = False
         self.timeline = deque(maxlen=100)
         self.last_stats = {}
@@ -56,7 +60,10 @@ class Worker:
         self.send({"event": event, "data": data, "session_id": self.session_id})
 
     def status(self, state, message):
-        self.emit("status", {"state": state, "message": message, "has_preview": bool(self.samples)})
+        self.current_state = state
+        self.emit("status", {"state": state, "message": message, "has_preview": bool(self.samples),
+                              "operation": self.active_operation,
+                              "preview_duration": len(self.samples.get("original", ())) / 48000})
 
     @contextmanager
     def stage(self, name, message, *, timeout=None):
@@ -103,13 +110,18 @@ class Worker:
         if self.engine_block_ms != block_ms:
             self.engine = None
             self.engine_block_ms = None
+            self.engine_warmed = False
             files = model_files(self.root)
             with self.stage("model_load", "正在加载本地音色", timeout=120):
                 self.engine = RvcEngine(files.base, files.voice, files.index, block_ms=block_ms, pitch=pitch)
                 self.engine_block_ms = block_ms
         self.engine.set_pitch(pitch)
-        with self.stage("warmup", "正在预热声音引擎", timeout=60):
-            self.engine.warmup()
+        if not self.engine_warmed:
+            with self.stage("warmup", "正在预热声音引擎", timeout=60):
+                self.engine.warmup()
+            self.engine_warmed = True
+        else:
+            self.engine.reset()
         return self.engine
 
     @staticmethod
@@ -201,12 +213,14 @@ class Worker:
         with self.stage("preview_play", "正在播放试听", timeout=15):
             preview.play(self.audio, args["output"], self.samples[args["kind"]], self.cancelled)
 
-    def background(self, action, args, state, message, *, clear_preview=False):
+    def background(self, action, args, state, message, *, operation, clear_preview=False):
         if self.job is not None and self.job.is_alive():
             raise RuntimeError("当前会话正在使用音频设备，请先停止")
         if clear_preview:
             self.samples.clear()
         self.cancelled.clear()
+        self.active_operation = operation
+        self.stop_requested_at = None
         self.status(state, message)
 
         def run():
@@ -221,12 +235,20 @@ class Worker:
                 if type(error).__module__.startswith("sounddevice"):
                     message = "无法启动所选音频设备，请检查设备连接、采样率和独占占用；详细信息已写入日志"
                 self.emit("error", {"message": message, "stage": self.timeline[-1]["stage"] if self.timeline else "audio"})
+                self.active_operation = ""
                 self.status("error", message)
             else:
                 if self.last_stats:
                     self.send({"event": "stats", "data": dict(self.last_stats), "session_id": self.session_id}, reliable=True)
+                self.active_operation = ""
                 self.status("idle", "试听已就绪" if self.samples else "就绪")
             finally:
+                if self.stop_requested_at is not None:
+                    elapsed_ms = round((monotonic() - self.stop_requested_at) * 1000, 2)
+                    log.info("session=%s stop_to_release_ms=%.2f", self.session_id, elapsed_ms)
+                    self.timeline.append({"stage": "stop_release", "elapsed_ms": elapsed_ms})
+                    self.stop_requested_at = None
+                self.active_operation = ""
                 self.emit("levels", {"input": 0.0, "output": 0.0})
 
         self.job = Thread(target=run, name="voxsolo-audio", daemon=True)
@@ -253,14 +275,24 @@ class Worker:
         if operation == "diagnostics":
             return self.diagnostics()
         if operation == "start":
-            self.background(self.live, args, "loading", "正在加载音色并预热 GPU")
+            self.background(self.live, args, "preparing", "正在加载音色并预热 GPU", operation="start")
         elif operation == "record":
-            self.background(self.record, args, "loading", "正在准备录音", clear_preview=True)
+            self.background(self.record, args, "loading", "正在准备录音", operation="record", clear_preview=True)
         elif operation == "play":
             if args.get("kind") not in ("original", "converted") or args["kind"] not in self.samples:
                 raise ValueError("请先录制一段试听，再选择原声或变声播放")
-            self.background(self.play, args, "playing", "正在播放试听")
-        elif operation in ("stop", "shutdown"):
+            self.background(self.play, args, "playing", "正在播放试听", operation="play")
+        elif operation == "stop":
+            if self.job is not None and self.job.is_alive():
+                if self.current_state not in ("stopping", "cancelling"):
+                    self.stop_requested_at = monotonic()
+                    self.cancelled.set()
+                    cancelling = self.active_operation == "start" and self.current_state == "preparing"
+                    self.status("cancelling" if cancelling else "stopping",
+                                "正在取消启动" if cancelling else "正在停止")
+            else:
+                self.cancelled.set()
+        elif operation == "shutdown":
             self.cancelled.set()
         elif operation == "pitch":
             pitch = self.get_pitch(args)

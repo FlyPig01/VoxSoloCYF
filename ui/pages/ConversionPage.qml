@@ -10,33 +10,85 @@ Item {
     readonly property bool available: vm.capabilities !== undefined && vm.capabilities.file_conversion === true
 
     ColumnLayout {
-        anchors.fill: parent; spacing: 22
-        PageHeader { Layout.fillWidth: true; title: "文件转换"; subtitle: "将已有录音转换成其他音色。" }
-        StatusNotice { Layout.fillWidth: true; text: page.available ? "" : "文件转换尚未开放。你可以先在“试听”中录制并对比一段声音。" }
+        anchors.fill: parent
+        spacing: 16
+        PageHeader {
+            Layout.fillWidth: true
+            title: "音频变声"
+            subtitle: "把已有音频换成其他音色，再导出新文件。"
+        }
+        StatusNotice {
+            Layout.fillWidth: true
+            text: page.available ? "" : "音频变声功能尚未开放。这里处理已录好的音频，不会启用麦克风。"
+            tone: "neutral"
+        }
         Panel {
-            Layout.fillWidth: true; implicitHeight: 231
-            ColumnLayout {
-                anchors.fill: parent; anchors.margins: 24; spacing: 20
-                RowLayout {
-                    ColumnLayout { spacing: 7; Text { text: "音频文件"; color: T.Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold } Text { text: "尚未选择文件"; color: T.Theme.muted; font.pixelSize: 11 } }
-                    Item { Layout.fillWidth: true }
-                    StudioButton { text: "选择文件"; enabled: page.available; onClicked: { if (page.vm.selectConversionFile !== undefined) page.vm.selectConversionFile(); } }
-                }
-                Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border }
-                RowLayout {
-                    Layout.fillWidth: true
-                    ColumnLayout { spacing: 7; Text { text: "使用音色"; color: T.Theme.secondary; font.pixelSize: 11 } Text { text: page.vm.voiceName !== undefined ? page.vm.voiceName : "p231 · 女声"; color: T.Theme.text; font.pixelSize: 13 } }
-                    Item { Layout.fillWidth: true }
-                    ColumnLayout { spacing: 7; Text { text: "保存位置"; color: T.Theme.secondary; font.pixelSize: 11 } Text { text: "转换时选择"; color: T.Theme.muted; font.pixelSize: 13 } }
-                    Item { Layout.fillWidth: true }
-                    StudioButton { text: "开始转换"; enabled: false }
+            Layout.fillWidth: true
+            implicitHeight: page.available ? 158 : 126
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 20
+                spacing: 13
+                Repeater {
+                    model: [
+                        {icon:"fileAudio", title:"选择音频", note:"导入已有录音"},
+                        {icon:"wave", title:"选择音色", note:"当前音色或其他音色"},
+                        {icon:"download", title:"导出结果", note:"另存为新音频文件"}
+                    ]
+                    delegate: RowLayout {
+                        required property int index
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 11
+                        Glyph { name: modelData.icon; stroke: T.Theme.accent; width: 23; height: 23 }
+                        ColumnLayout {
+                            spacing: 4
+                            Text { text: modelData.title; color: T.Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            Text { text: modelData.note; color: T.Theme.secondary; font.pixelSize: 10; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                        }
+                        Rectangle { visible: index < 2; Layout.preferredWidth: 1; Layout.fillHeight: true; color: T.Theme.border }
+                    }
                 }
             }
         }
         Panel {
-            Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 180
-            Text { anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 23; text: "转换任务"; color: T.Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
-            EmptyState { anchors.centerIn: parent; width: parent.width; title: "暂无转换任务"; description: "开始转换后，可在这里查看进度和结果。"; symbol: "↗" }
+            visible: page.available
+            Layout.fillWidth: true
+            implicitHeight: 156
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 20; spacing: 14
+                RowLayout {
+                    StudioButton { text: "选择音频"; iconName: "fileAudio"; enabled: page.available; onClicked: { if (page.vm.selectConversionFile !== undefined) page.vm.selectConversionFile(); } }
+                    Text { text: "尚未选择文件"; color: T.Theme.secondary; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                }
+                RowLayout {
+                    Text { text: "音色　" + (page.vm.voiceName !== undefined ? page.vm.voiceName : "p231 · 女声"); color: T.Theme.secondary; font.pixelSize: 11 }
+                    Item { Layout.fillWidth: true }
+                    StudioButton { text: "开始变声"; iconName: "play"; tone: "primary"; enabled: page.available }
+                }
+            }
+        }
+        Panel {
+            Layout.fillWidth: true
+            implicitHeight: 172
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 4
+                RowLayout {
+                    Glyph { name: "fileAudio"; stroke: T.Theme.secondary; width: 17; height: 17 }
+                    Text { text: "变声记录"; color: T.Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+                    Item { Layout.fillWidth: true }
+                }
+                EmptyState {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    title: "暂无音频"
+                    description: page.available ? "选择音频后，进度与导出结果会显示在这里。" : "选择音频后，可查看转换进度并导出结果。"
+                    symbol: "—"
+                }
+            }
         }
     }
 }

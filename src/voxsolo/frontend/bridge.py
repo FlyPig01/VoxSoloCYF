@@ -6,6 +6,7 @@ import ctypes
 from collections import deque
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import queue
@@ -53,6 +54,7 @@ class StudioBridge(QObject):
         self._monitor = bool(self._settings.get("monitor", False))
         self._state = "idle" if preview else "loading"
         self._message = "就绪" if preview else "正在连接声音引擎…"
+        self._busy_operation = ""
         self._connected = False
         self._wire_connected = False
         self._devices_ready = preview
@@ -66,6 +68,15 @@ class StudioBridge(QObject):
         self._has_preview = False
         self._input_level = 0.0
         self._output_level = 0.0
+        self._record_progress = 0.0
+        self._record_started_at = 0.0
+        self._preview_duration = 0.0
+        self._play_progress = 0.0
+        self._play_started_at = 0.0
+        self._playing_kind = ""
+        self._action_started_at = 0.0
+        self._action_name = ""
+        self._preview_phase = 0.0
         self._stats: dict = {}
         self._toast = ""
         self._next_id = 0
@@ -84,6 +95,15 @@ class StudioBridge(QObject):
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(self._clear_toast)
+        self._record_timer = QTimer(self)
+        self._record_timer.setInterval(50)
+        self._record_timer.timeout.connect(self._update_record_progress)
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setInterval(80)
+        self._preview_timer.timeout.connect(self._advance_preview)
+        self._play_timer = QTimer(self)
+        self._play_timer.setInterval(50)
+        self._play_timer.timeout.connect(self._update_play_progress)
         if preview:
             self._inputs = [{"id": 0, "name": "耳机麦克风 · USB Audio"},
                             {"id": 1, "name": "麦克风阵列 · Realtek Audio"}]
@@ -262,7 +282,10 @@ class StudioBridge(QObject):
             return
         self._connected = False
         self._wire_connected = False
+        self._busy_operation = ""
         self._has_preview = False
+        self._record_timer.stop()
+        self._preview_timer.stop()
         self._operation_deadline = 0.0
         self._pending.clear()
         self._retry_after = monotonic() + 1.0
@@ -284,20 +307,25 @@ class StudioBridge(QObject):
         if expired or (self._operation_deadline and now >= self._operation_deadline):
             self._on_failure("声音引擎响应超时，请重新连接后再试。")
 
-    def _command(self, operation: str, arguments: dict | None = None) -> None:
+    def _log_action_state_update(self, action: str, started_at: float) -> None:
+        log.info("session=%s action=%s click_to_ui_state_ms=%.2f",
+                 self._session_id, action, (monotonic() - started_at) * 1000)
+
+    def _command(self, operation: str, arguments: dict | None = None) -> bool:
         if self.preview:
             self._show_toast("当前是界面预览，启动正常模式后即可使用声音功能。")
-            return
+            return False
         if not self._wire_connected or self._transport is None:
             self._show_toast("声音引擎尚未连接。")
-            return
+            return False
         self._next_id += 1
         try:
             self._transport.send({"id": self._next_id, "op": operation, "args": arguments or {}})
         except queue.Full:
             self._on_failure("声音引擎未能及时处理命令，请重新连接。")
-            return
+            return False
         self._pending[self._next_id] = (operation, monotonic() + 12.0)
+        return True
 
     @Slot(dict)
     def _on_message(self, message: dict) -> None:
@@ -307,15 +335,37 @@ class StudioBridge(QObject):
             data = message.get("data", {})
             event = message["event"]
             if event == "status":
+                previous_state = self._state
                 self._state = data.get("state", self._state)
                 self._message = data.get("message", self._message)
+                self._busy_operation = data.get("operation", self._busy_operation)
                 self._has_preview = bool(data.get("has_preview", self._has_preview))
-                if self._state == "loading":
+                self._preview_duration = max(0.0, float(data.get("preview_duration", self._preview_duration)))
+                if self._state in ("preparing", "cancelling", "stopping", "loading"):
                     self._operation_deadline = monotonic() + 150
                 elif self._state == "recording":
                     self._operation_deadline = monotonic() + 15
                 else:
                     self._operation_deadline = 0.0
+                if self._state == "recording" and previous_state != "recording":
+                    self._record_started_at = monotonic()
+                    self._record_progress = 0.0
+                    self._record_timer.start()
+                elif self._state != "recording":
+                    self._record_timer.stop()
+                    if self._state in ("idle", "error"):
+                        self._record_progress = 0.0
+                if self._state != "playing":
+                    self._play_timer.stop()
+                    self._play_progress = 0.0
+                    self._play_started_at = 0.0
+                    self._playing_kind = ""
+                if self._action_started_at and self._state in ("running", "stopping", "cancelling", "idle", "error"):
+                    elapsed_ms = (monotonic() - self._action_started_at) * 1000
+                    log.info("session=%s action=%s backend_state=%s elapsed_ms=%.2f",
+                             self._session_id, self._action_name, self._state, elapsed_ms)
+                    self._action_started_at = 0.0
+                    self._action_name = ""
                 if self._state not in ("running", "recording", "playing"):
                     self._input_level = self._output_level = 0.0
                     self.levelsChanged.emit()
@@ -329,8 +379,17 @@ class StudioBridge(QObject):
                 self.statsChanged.emit()
             elif event == "stage":
                 self._timeline.append(data)
+                if data.get("status") == "complete":
+                    log.info("session=%s stage=%s elapsed_ms=%s", self._session_id,
+                             data.get("stage"), data.get("elapsed_ms"))
+                if data.get("status") == "running" and data.get("message"):
+                    self._message = data["message"]
+                    self.changed.emit()
             elif event == "error":
                 self._state, self._message = "error", str(data.get("message", "声音处理失败。"))
+                self._busy_operation = ""
+                self._record_timer.stop()
+                self._play_timer.stop()
                 self.changed.emit()
             return
         operation, _ = self._pending.pop(message.get("id"), ("", 0.0))
@@ -386,6 +445,72 @@ class StudioBridge(QObject):
         except (TypeError, ValueError):
             return 0.0
 
+    def _update_record_progress(self) -> None:
+        progress = min(1.0, (monotonic() - self._record_started_at) / 5.0)
+        if progress != self._record_progress:
+            self._record_progress = progress
+            self.changed.emit()
+
+    def _update_play_progress(self) -> None:
+        if self._preview_duration <= 0 or not self._play_started_at:
+            return
+        progress = min(1.0, (monotonic() - self._play_started_at) / self._preview_duration)
+        if progress != self._play_progress:
+            self._play_progress = progress
+            self.changed.emit()
+        if self.preview and progress >= 1:
+            self._play_timer.stop()
+            self._state, self._message = "idle", "试听已就绪"
+            self._playing_kind = ""
+            self._play_started_at = 0.0
+            self.changed.emit()
+
+    def _advance_preview(self) -> None:
+        self._preview_phase += 0.31
+        self._input_level = 0.10
+        self._output_level = 0.05 + 0.14 * (0.5 + 0.5 * math.sin(self._preview_phase))
+        self.levelsChanged.emit()
+
+    def _finish_preview_transition(self, state: str, message: str) -> None:
+        if self._state not in ("preparing", "cancelling", "stopping"):
+            return
+        self._state = state
+        self._busy_operation = "start" if state == "running" else ""
+        self._message = message
+        if state == "running":
+            self._preview_timer.start()
+        else:
+            self._preview_timer.stop()
+            self._input_level = self._output_level = 0.0
+            self.levelsChanged.emit()
+        self.changed.emit()
+
+    def _toggle_preview_session(self) -> None:
+        if self._state == "running":
+            self._state, self._message = "stopping", "正在停止"
+            self._preview_timer.stop()
+            self.changed.emit()
+            QTimer.singleShot(180, lambda: self._finish_preview_transition("idle", "就绪"))
+        elif self._state == "preparing":
+            self._state, self._message = "cancelling", "正在取消启动"
+            self.changed.emit()
+            QTimer.singleShot(180, lambda: self._finish_preview_transition("idle", "就绪"))
+        elif self._state in ("idle", "error"):
+            self._state, self._message, self._busy_operation = "preparing", "正在准备音色…", "start"
+            self.changed.emit()
+            QTimer.singleShot(650, lambda: self._finish_preview_transition("running", "实时转换中"))
+
+    def _finish_preview_recording(self) -> None:
+        if self._state != "recording":
+            return
+        self._record_timer.stop()
+        self._record_progress = 1.0
+        self._preview_duration = 5.0
+        self._has_preview = True
+        self._state, self._message = "idle", "试听已就绪"
+        self.changed.emit()
+
+
     @staticmethod
     def _restore_device(devices: list[dict], name: str | None) -> int:
         if name:
@@ -428,6 +553,9 @@ class StudioBridge(QObject):
     def state(self) -> str: return self._state
 
     @Property(str, notify=changed)
+    def busyOperation(self) -> str: return self._busy_operation
+
+    @Property(str, notify=changed)
     def message(self) -> str: return self._message
 
     @Property(str, notify=changed)
@@ -441,6 +569,18 @@ class StudioBridge(QObject):
 
     @Property(bool, notify=changed)
     def hasPreview(self) -> bool: return self._has_preview
+
+    @Property(float, notify=changed)
+    def recordProgress(self) -> float: return self._record_progress
+
+    @Property(float, notify=changed)
+    def previewDuration(self) -> float: return self._preview_duration
+
+    @Property(float, notify=changed)
+    def playProgress(self) -> float: return self._play_progress
+
+    @Property(str, notify=changed)
+    def playingKind(self) -> str: return self._playing_kind
 
     @Property(float, notify=levelsChanged)
     def inputLevel(self) -> float: return self._input_level
@@ -473,7 +613,8 @@ class StudioBridge(QObject):
 
     @Property(bool, notify=changed)
     def canStop(self):
-        return self._connected and self._devices_ready and self._state in ("running", "loading", "recording", "playing")
+        return self._connected and self._devices_ready and self._state in (
+            "running", "preparing", "cancelling", "stopping", "loading", "recording", "playing")
 
     @Property(str, notify=changed)
     def deviceStatus(self):
@@ -582,18 +723,60 @@ class StudioBridge(QObject):
 
     @Slot()
     def toggleSession(self) -> None:
-        if self.canStop:
-            self._command("stop")
+        if self.preview:
+            self._toggle_preview_session()
             return
-        if not self.canStart:
+
+        if self._state in ("preparing", "running"):
+            previous_state = self._state
+            next_state = "cancelling" if previous_state == "preparing" else "stopping"
+            state_started_at = monotonic()
+            self._state = next_state
+            self._message = "正在取消启动" if next_state == "cancelling" else "正在停止"
+            self._action_started_at = monotonic()
+            self._action_name = next_state
+            self.changed.emit()
+            QTimer.singleShot(0, lambda: self._log_action_state_update(next_state, state_started_at))
+            if not self._command("stop") and self._state == next_state:
+                self._state = previous_state
+                self._message = "正在加载音色" if previous_state == "preparing" else "实时转换中"
+                self.changed.emit()
             return
-        self._command("start", {"input": self._input,
-                               "output": self._cable if self._mode == "cable" else self._output,
-                               "monitor": self._output if self._mode == "cable" and self._monitor else None,
-                               "mode": self._mode, "pitch": self._pitch, "block_ms": self._block})
+
+        if not self.canStart or self._state in ("cancelling", "stopping"):
+            return
+        self._state = "preparing"
+        self._busy_operation = "start"
+        self._message = "正在加载音色"
+        self._action_started_at = monotonic()
+        self._action_name = "start"
+        state_started_at = self._action_started_at
+        self.changed.emit()
+        QTimer.singleShot(0, lambda: self._log_action_state_update("start", state_started_at))
+        arguments = {"input": self._input,
+                     "output": self._cable if self._mode == "cable" else self._output,
+                     "monitor": self._output if self._mode == "cable" and self._monitor else None,
+                     "mode": self._mode, "pitch": self._pitch, "block_ms": self._block}
+        if not self._command("start", arguments) and self._state == "preparing":
+            self._state = "idle"
+            self._busy_operation = ""
+            self._message = "就绪"
+            self._action_started_at = 0.0
+            self._action_name = ""
+            self.changed.emit()
 
     @Slot()
     def recordPreview(self) -> None:
+        if self.preview:
+            if self._state in ("idle", "error"):
+                self._record_progress = 0.0
+                self._record_started_at = monotonic()
+                self._has_preview = False
+                self._state, self._message = "recording", "正在录音，请说话"
+                self._record_timer.start()
+                QTimer.singleShot(5000, self._finish_preview_recording)
+                self.changed.emit()
+            return
         if self._input < 0:
             self._show_toast("请先选择麦克风。")
             return
@@ -601,13 +784,55 @@ class StudioBridge(QObject):
 
     @Slot(str)
     def playPreview(self, kind: str) -> None:
+        if self.preview:
+            if self._state == "playing":
+                self._play_timer.stop()
+                self._state, self._message = "idle", "试听已就绪"
+                self._playing_kind = ""
+                self._play_started_at = 0.0
+                self._play_progress = 0.0
+                self.changed.emit()
+            elif self._has_preview and self._state == "idle":
+                self._playing_kind = kind
+                self._play_progress = 0.0
+                self._play_started_at = monotonic()
+                self._state, self._busy_operation, self._message = "playing", "play", "正在播放试听"
+                self._play_timer.start()
+                self.changed.emit()
+            return
+        if self._state == "playing":
+            self._state, self._message = "stopping", "正在停止播放"
+            self._action_started_at = monotonic()
+            self._action_name = "stop_playback"
+            self.changed.emit()
+            if not self._command("stop") and self._state == "stopping":
+                self._state = "playing"
+                self._message = "正在播放试听"
+                self.changed.emit()
+            return
         if self._output < 0:
             self._show_toast("请先选择耳机输出。")
             return
-        self._command("play", {"output": self._output, "kind": kind})
+        if not self._has_preview or self._state != "idle":
+            return
+        self._playing_kind = kind
+        self._play_progress = 0.0
+        self._play_started_at = monotonic()
+        self._state, self._busy_operation, self._message = "playing", "play", "正在播放试听"
+        self._play_timer.start()
+        self.changed.emit()
+        if not self._command("play", {"output": self._output, "kind": kind}) and self._state == "playing":
+            self._play_timer.stop()
+            self._state, self._busy_operation, self._message = "idle", "", "就绪"
+            self._playing_kind = ""
+            self._play_started_at = 0.0
+            self.changed.emit()
 
     @Slot()
     def savePreview(self) -> None:
+        if self.preview and self._has_preview:
+            self._show_toast("界面预览不会写入录音文件。")
+            return
         if self._has_preview and self._state == "idle":
             self._command("save")
 
