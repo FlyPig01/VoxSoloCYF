@@ -1,59 +1,115 @@
-"""Run the headless worker on a private Windows named pipe."""
+"""Headless audio worker with bounded IPC and monitored process lifetime."""
 
 import argparse
+from collections import deque
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import json
 import logging
-from multiprocessing.connection import Listener
-from pathlib import Path
+from multiprocessing import AuthenticationError
 import os
+from pathlib import Path
 import sys
-from threading import Event, Lock, Thread
+from threading import Event, Thread
+from time import monotonic
+import uuid
 
+from voxsolo.backend.control import Outbox
 from voxsolo.shared.paths import model_files
-from voxsolo.shared.protocol import receive_message, send_message
+from voxsolo.shared.protocol import receive_message
 
 log = logging.getLogger("voxsolo.worker")
 BLOCK_LENGTHS = (160, 200, 250)
+CAPABILITIES = {"home": True, "voices": True, "preview": True, "diagnostics": True,
+                "voice_preview": True, "import_voice": False, "voice_import": False,
+                "file_conversion": False, "training": False}
 
 
 class Worker:
-    def __init__(self, root, audio, connection):
-        self.root = root
-        self.audio = audio
-        self.connection = connection
-        self.send_lock = Lock()
+    def __init__(self, root, audio, connection, *, guard=None, session_id=None):
+        self.root, self.audio, self.connection = root, audio, connection
+        self.guard = guard
+        self.session_id = session_id or uuid.uuid4().hex
         self.cancelled = Event()
-        self.job = None
-        self.session = None
+        self.disconnected = Event()
+        self.job = self.session = self.engine = None
         self.samples = {}
-        self.engine = None
         self.engine_block_ms = None
+        self.hello_complete = False
+        self.timeline = deque(maxlen=100)
+        self.last_stats = {}
+        self.outbox = Outbox(connection, self.abort)
+        self.outbox.start()
+        if guard is not None:
+            guard.abort = self.abort
 
-    def send(self, message):
-        with self.send_lock:
-            send_message(self.connection, message)
+    def abort(self):
+        self.cancelled.set()
+        self.disconnected.set()
+
+    def send(self, message, *, reliable=False):
+        self.outbox.put(message, reliable=reliable)
 
     def emit(self, event, data):
-        try:
-            self.send({"event": event, "data": data})
-        except (EOFError, OSError):
-            self.cancelled.set()
+        if event == "stats":
+            self.last_stats = dict(data)
+        self.send({"event": event, "data": data, "session_id": self.session_id})
 
     def status(self, state, message):
         self.emit("status", {"state": state, "message": message, "has_preview": bool(self.samples)})
 
+    @contextmanager
+    def stage(self, name, message, *, timeout=None):
+        started = monotonic()
+        record = {"stage": name, "started_utc": datetime.now(timezone.utc).isoformat(),
+                  "session_id": self.session_id, "status": "running"}
+        self.timeline.append(record)
+        log.info("stage_started session=%s stage=%s", self.session_id, name)
+        self.emit("stage", {**record, "message": message})
+        if self.guard is not None and timeout is not None:
+            self.guard.arm(name, timeout)
+        try:
+            yield
+        except Exception as error:
+            record.update(status="failed", error=str(error))
+            raise
+        else:
+            record["status"] = "complete"
+        finally:
+            record["elapsed_ms"] = round((monotonic() - started) * 1000, 2)
+            log.info("stage_finished session=%s %s", self.session_id, record)
+            if self.guard is not None and timeout is not None:
+                self.guard.disarm()
+            self.emit("stage", dict(record))
+
+    def hello(self, args):
+        from voxsolo.shared.release import runtime_identity
+        identity = runtime_identity(self.root)
+        expected = args.get("build_id")
+        if expected is not None and (not isinstance(expected, str) or expected != identity["build_id"]):
+            raise ValueError("界面与声音引擎版本不匹配，请使用同一完整软件目录")
+        requested_version = args.get("protocol_version")
+        if requested_version is not None and (type(requested_version) is not int or requested_version != identity["protocol_version"]):
+            raise ValueError("界面与声音引擎协议不兼容，请更新完整软件")
+        self.hello_complete = True
+        if self.guard is not None:
+            self.guard.disarm()
+        return {**identity, "session_id": self.session_id, "block_ms": list(BLOCK_LENGTHS),
+                "supported_block_ms": list(BLOCK_LENGTHS), "sample_rate": 48000,
+                "engine": "rvc-v2-cuda", "capabilities": dict(CAPABILITIES)}
+
     def get_engine(self, block_ms, pitch):
         from voxsolo.backend.engines.rvc import RvcEngine
-
-        if block_ms not in BLOCK_LENGTHS:
-            raise ValueError(f"不支持的分块长度 {block_ms}")
         if self.engine_block_ms != block_ms:
             self.engine = None
             self.engine_block_ms = None
             files = model_files(self.root)
-            self.engine = RvcEngine(files.base, files.voice, files.index, block_ms=block_ms, pitch=pitch)
-            self.engine_block_ms = block_ms
+            with self.stage("model_load", "正在加载本地音色", timeout=120):
+                self.engine = RvcEngine(files.base, files.voice, files.index, block_ms=block_ms, pitch=pitch)
+                self.engine_block_ms = block_ms
         self.engine.set_pitch(pitch)
-        self.engine.warmup()
+        with self.stage("warmup", "正在预热声音引擎", timeout=60):
+            self.engine.warmup()
         return self.engine
 
     @staticmethod
@@ -63,59 +119,87 @@ class Worker:
             raise ValueError("音高须为 -24 到 +24 之间的整数")
         return pitch
 
+    @staticmethod
+    def get_block(args):
+        block = args.get("block_ms", 250)
+        if type(block) is not int or block not in BLOCK_LENGTHS:
+            raise ValueError("请选择支持的分块长度：160、200 或 250 ms")
+        return block
+
+    def device(self, value, kind, *, physical=False):
+        if type(value) is not int or value < 0:
+            raise ValueError("请选择有效的音频设备")
+        devices = self.audio.devices()[kind + "s"]
+        chosen = next((entry for entry in devices if entry["id"] == value), None)
+        if chosen is None:
+            raise ValueError("所选音频设备已断开，请刷新设备列表")
+        if physical and chosen["name"].upper().startswith("CABLE"):
+            raise ValueError("请选择实体麦克风或耳机，不能使用虚拟音频线")
+        return chosen
+
+    def validate_start(self, args):
+        mode = args.get("mode")
+        if mode not in ("cable", "headphones"):
+            raise ValueError("未知的输出模式")
+        self.get_block(args)
+        self.get_pitch(args)
+        self.device(args.get("input"), "input", physical=True)
+        output = args.get("output")
+        self.device(output, "output", physical=mode == "headphones")
+        if mode == "cable" and output != self.audio.devices()["cable"]:
+            raise ValueError("请选择 VB-CABLE 的 CABLE Input 输出设备")
+        monitor = args.get("monitor")
+        if monitor is not None:
+            self.device(monitor, "output", physical=True)
+
     def live(self, args):
         from voxsolo.backend.session.live import LiveSession
-
-        mode = args["mode"]
-        cable = self.audio.devices()["cable"]
-        output = args["output"]
-        monitor = args.get("monitor")
-        if mode == "cable":
-            if cable is None or output != cable:
-                raise ValueError("请选择 VB-CABLE 的 CABLE Input 输出设备")
-        elif mode == "headphones":
-            self.require_physical_output(output)
-            monitor = None
-        else:
-            raise ValueError("未知的输出模式")
-        if monitor is not None:
-            self.require_physical_output(monitor)
-        block_ms = args.get("block_ms", 250)
-        engine = self.get_engine(block_ms, self.get_pitch(args))
+        self.validate_start(args)
+        engine = self.get_engine(self.get_block(args), self.get_pitch(args))
         if self.cancelled.is_set():
             return
-        self.session = LiveSession(self.audio, engine, block_ms, self.cancelled, self.emit)
-        try:
-            self.session.run(args["input"], output, monitor, lambda: self.status("running", "实时转换中"))
-        finally:
-            self.session = None
+        self.session = LiveSession(self.audio, engine, self.get_block(args), self.cancelled, self.emit)
 
-    def require_physical_output(self, device):
-        outputs = self.audio.devices()["outputs"]
-        chosen = next((entry for entry in outputs if entry["id"] == device), None)
-        if chosen is None or chosen["name"].upper().startswith("CABLE"):
-            raise ValueError("请选择耳机或扬声器作为本地试听设备")
+        def ready():
+            if self.guard is not None:
+                self.guard.disarm()
+            self.status("running", "实时转换中")
+
+        try:
+            with self.stage("audio_session", "正在启动音频设备"):
+                if self.guard is not None:
+                    self.guard.arm("audio_device_start", 15)
+                self.session.run(args["input"], args["output"],
+                                 args.get("monitor") if args["mode"] == "cable" else None,
+                                 ready)
+        finally:
+            if self.guard is not None:
+                self.guard.disarm()
+            self.session = None
 
     def record(self, args):
         from voxsolo.backend.session import preview
-
-        block_ms = args.get("block_ms", 250)
-        engine = self.get_engine(block_ms, self.get_pitch(args))
+        self.get_block(args)
+        self.get_pitch(args)
+        self.device(args.get("input"), "input", physical=True)
+        engine = self.get_engine(self.get_block(args), self.get_pitch(args))
         if self.cancelled.is_set():
             return
-        self.status("recording", "正在录音，请说话")
-        original = preview.record(self.audio, args["input"], self.cancelled)
+        with self.stage("preview_record", "正在录制最多五秒试听", timeout=15):
+            self.status("recording", "正在录音，请说话")
+            original = preview.record(self.audio, args["input"], self.cancelled)
         if not self.cancelled.is_set() and len(original):
             self.status("loading", "正在转换试听录音")
-            converted = preview.convert(original, engine, block_ms, self.cancelled)
+            with self.stage("preview_convert", "正在转换试听录音", timeout=60):
+                converted = preview.convert(original, engine, self.get_block(args), self.cancelled)
             if converted is not None:
                 self.samples = {"original": original, "converted": converted}
 
     def play(self, args):
         from voxsolo.backend.session import preview
-
-        self.require_physical_output(args["output"])
-        preview.play(self.audio, args["output"], self.samples[args["kind"]], self.cancelled)
+        self.device(args.get("output"), "output", physical=True)
+        with self.stage("preview_play", "正在播放试听", timeout=15):
+            preview.play(self.audio, args["output"], self.samples[args["kind"]], self.cancelled)
 
     def background(self, action, args, state, message):
         if self.job is not None and self.job.is_alive():
@@ -124,13 +208,21 @@ class Worker:
         self.status(state, message)
 
         def run():
+            from voxsolo.backend.audio.wasapi import com_apartment
             try:
-                action(args)
-            except Exception as exc:
-                log.exception("Audio task failed")
-                self.emit("error", {"message": str(exc)})
-                self.status("error", str(exc))
+                # WASAPI COM initialization must belong to this exact job thread.
+                with com_apartment():
+                    action(args)
+            except Exception as error:
+                log.exception("Audio task failed session=%s", self.session_id)
+                message = str(error)
+                if type(error).__module__.startswith("sounddevice"):
+                    message = "无法启动所选音频设备，请检查设备连接、采样率和独占占用；详细信息已写入日志"
+                self.emit("error", {"message": message, "stage": self.timeline[-1]["stage"] if self.timeline else "audio"})
+                self.status("error", message)
             else:
+                if self.last_stats:
+                    self.send({"event": "stats", "data": dict(self.last_stats), "session_id": self.session_id}, reliable=True)
                 self.status("idle", "试听已就绪" if self.samples else "就绪")
             finally:
                 self.emit("levels", {"input": 0.0, "output": 0.0})
@@ -138,16 +230,33 @@ class Worker:
         self.job = Thread(target=run, name="voxsolo-audio", daemon=True)
         self.job.start()
 
+    def diagnostics(self):
+        from voxsolo.shared.release import runtime_identity
+        return {"session_id": self.session_id, "identity": runtime_identity(self.root),
+                "timeline": list(self.timeline), "stats": dict(self.last_stats),
+                "control": {"sent": self.outbox.sent, "coalesced": self.outbox.coalesced,
+                            "queued": len(self.outbox.controls)}, "worker_pid": os.getpid()}
+
     def dispatch(self, operation, args):
+        if operation == "hello":
+            return self.hello(args)
+        if getattr(sys, "frozen", False) and not self.hello_complete:
+            raise ValueError("声音引擎尚未完成版本握手")
+        if not self.hello_complete and self.guard is not None:
+            # Source-only compatibility for the original acceptance script.
+            self.guard.disarm()
         if operation == "list_devices":
-            return self.audio.devices()
+            with self.stage("devices", "正在检查音频设备"):
+                return self.audio.devices()
+        if operation == "diagnostics":
+            return self.diagnostics()
         if operation == "start":
             self.background(self.live, args, "loading", "正在加载音色并预热 GPU")
         elif operation == "record":
             self.background(self.record, args, "loading", "正在准备录音")
         elif operation == "play":
-            if args.get("kind") not in self.samples:
-                raise ValueError("请先录制一段试听")
+            if args.get("kind") not in ("original", "converted") or args["kind"] not in self.samples:
+                raise ValueError("请先录制一段试听，再选择原声或变声播放")
             self.background(self.play, args, "playing", "正在播放试听")
         elif operation in ("stop", "shutdown"):
             self.cancelled.set()
@@ -157,10 +266,12 @@ class Worker:
                 self.session.pitch = pitch
         elif operation == "save":
             from voxsolo.backend.session import preview
-
+            if self.job is not None and self.job.is_alive():
+                raise RuntimeError("请先停止录音或播放，再保存试听")
             if not self.samples:
                 raise ValueError("请先录制一段试听")
-            return {"path": preview.save(self.root / "data" / "recordings", self.samples)}
+            with self.stage("preview_save", "正在保存试听"):
+                return {"path": preview.save(self.root / "data/recordings", self.samples)}
         else:
             raise ValueError(f"未知命令 {operation}")
         return {}
@@ -168,78 +279,119 @@ class Worker:
     def run(self):
         self.status("idle", "就绪")
         try:
-            while True:
+            while not self.disconnected.is_set():
+                if self.outbox.blocked():
+                    log.error("UI stopped reading control messages; stopping audio session=%s", self.session_id)
+                    self.abort()
+                    break
+                if not self.connection.poll(0.2):
+                    continue
                 request = receive_message(self.connection)
-                request_id = request.get("id")
-                operation = request.get("op")
-                args = request.get("args", {})
+                request_id, operation, args = request.get("id"), request.get("op"), request.get("args", {})
                 try:
-                    if type(request_id) is not int or not isinstance(args, dict):
+                    if type(request_id) is not int or not 0 <= request_id <= 2**53 or not isinstance(args, dict):
                         raise ValueError("命令格式错误")
+                    if not isinstance(operation, str) or len(operation) > 32:
+                        raise ValueError("命令名称无效")
                     result = self.dispatch(operation, args)
                     self.send({"id": request_id, "ok": True, "result": result})
-                except (KeyError, ValueError, RuntimeError, OSError) as exc:
-                    self.send({"id": request_id, "ok": False, "error": str(exc)})
+                except (KeyError, TypeError, ValueError, RuntimeError, OSError) as error:
+                    log.warning("Command rejected session=%s op=%r error=%s", self.session_id, operation, error)
+                    self.send({"id": request_id, "ok": False, "error": str(error)})
                 if operation == "shutdown":
                     break
-        except (EOFError, BrokenPipeError, ConnectionResetError):
-            pass
+        except (OSError, EOFError, ValueError, UnicodeError):
+            log.info("Control connection ended session=%s", self.session_id)
         finally:
+            if self.guard is not None:
+                self.guard.arm("audio_shutdown", 8)
             self.cancelled.set()
             if self.job:
                 self.job.join(timeout=5)
+            self.outbox.close()
 
 
 def main():
     import multiprocessing
-
     multiprocessing.freeze_support()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--pipe")
+    parser.add_argument("--parent-pid", type=int, default=os.getppid())
+    parser.add_argument("--session-id", default=None)
+    parser.add_argument("--startup-timeout", type=float, default=35)
     parser.add_argument("--list-devices", action="store_true")
-    parser.add_argument("--test-input", type=Path, help="Inject a fixed WAV at real-time speed for cable tests")
+    parser.add_argument("--test-input", type=Path, help="Inject a paced public WAV only for acceptance tests")
     args = parser.parse_args()
-    root = args.root.resolve()
+    root = args.root.expanduser().resolve()
+    if not root.is_dir():
+        parser.error("Application root must be an existing directory")
+    if not 3 <= args.startup_timeout <= 180:
+        parser.error("Startup timeout must be between 3 and 180 seconds")
+    session_id = args.session_id or uuid.uuid4().hex
+    if len(session_id) > 64 or any(character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for character in session_id):
+        parser.error("Invalid session identifier")
     if not getattr(sys, "frozen", False):
-        sys.path.insert(0, str(root / ".work" / "phase1" / "rvc"))
-    cache = root / "data" / "cache"
-    for name, subfolder in (("HF_HOME", "huggingface"), ("TORCH_HOME", "torch"),
-                            ("NUMBA_CACHE_DIR", "numba"), ("TEMP", "tmp"), ("TMP", "tmp")):
-        target = cache / subfolder
+        sys.path.insert(0, str(root / ".work/phase1/rvc"))
+    cache = root / "data/cache/worker"
+    for name, suffix in (("HF_HOME", "huggingface"), ("TORCH_HOME", "torch"),
+                         ("NUMBA_CACHE_DIR", "numba"), ("XDG_CACHE_HOME", "xdg"),
+                         ("CUDA_CACHE_PATH", "cuda"), ("TRITON_CACHE_DIR", "triton"),
+                         ("TEMP", "tmp/" + session_id), ("TMP", "tmp/" + session_id)):
+        target = cache / suffix
         target.mkdir(parents=True, exist_ok=True)
         os.environ[name] = str(target)
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ.setdefault("RVC_CUDA_GRAPH", "0")
-    log_dir = root / "data" / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("OMP_NUM_THREADS", "4")
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     from logging.handlers import RotatingFileHandler
-
+    log_dir = root / "data/logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, handlers=[RotatingFileHandler(
         log_dir / "worker.log", maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8")],
         format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    from voxsolo.backend.audio.wasapi import WasapiAudio
-
-    audio = WasapiAudio()
-    if args.list_devices:
-        import json
-
-        print(json.dumps(audio.devices()))
+    log.info("Worker starting pid=%s parent=%s session=%s", os.getpid(), args.parent_pid, session_id)
+    guard = None
+    if not args.list_devices:
+        if not args.pipe or not args.pipe.startswith("\\\\.\\pipe\\voxsolo-"):
+            parser.error("A local VoxSolo named pipe is required")
+        try:
+            authkey = bytes.fromhex(os.environ.pop("VOXSOLO_PIPE_KEY", ""))
+        except ValueError:
+            parser.error("Invalid per-launch IPC key")
+        if len(authkey) != 32:
+            parser.error("Missing per-launch IPC key")
+        from voxsolo.backend.lifecycle import ParentGuard
+        guard = ParentGuard(args.parent_pid, args.startup_timeout)
+        guard.start()
+    try:
+        from voxsolo.backend.audio.wasapi import WasapiAudio
+        audio = WasapiAudio()
+        if args.list_devices:
+            devices = json.dumps(audio.devices(), ensure_ascii=False, indent=2) + "\n"
+            if sys.stdout is not None:
+                print(devices, end="")
+            else:
+                directory = root / "data/reports"
+                directory.mkdir(parents=True, exist_ok=True)
+                (directory / "devices.json").write_text(devices, encoding="utf-8")
+            return 0
+        if args.test_input is not None:
+            from voxsolo.backend.audio.fixture import FixtureAudio
+            audio = FixtureAudio(audio, args.test_input)
+        from voxsolo.backend.secure_pipe import CurrentUserPipeListener
+        with CurrentUserPipeListener(args.pipe, authkey=authkey) as listener:
+            with listener.accept() as connection:
+                Worker(root, audio, connection, guard=guard, session_id=session_id).run()
         return 0
-    if not args.pipe or not args.pipe.startswith("\\\\.\\pipe\\voxsolo-"):
-        parser.error("A local VoxSolo named pipe is required")
-    authkey = bytes.fromhex(os.environ.pop("VOXSOLO_PIPE_KEY", ""))
-    if len(authkey) < 16:
-        parser.error("Missing per-launch IPC key")
-    if args.test_input is not None:
-        from voxsolo.backend.audio.fixture import FixtureAudio
-
-        audio = FixtureAudio(audio, args.test_input)
-    with Listener(args.pipe, family="AF_PIPE", authkey=authkey) as listener:
-        with listener.accept() as connection:
-            Worker(root, audio, connection).run()
-    return 0
+    except (AuthenticationError, ImportError, ValueError, OSError):
+        log.exception("Worker startup or authentication failed session=%s", session_id)
+        return 2
+    finally:
+        if guard is not None:
+            guard.close()
 
 
 if __name__ == "__main__":

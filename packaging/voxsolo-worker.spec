@@ -6,11 +6,16 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 repo = Path(SPECPATH).resolve().parent
+source_root = Path(os.environ.get("VOXSOLO_SOURCE_ROOT", str(repo))).resolve()
 upstream = Path(os.environ.get("VOXSOLO_UPSTREAM_ROOT", str(repo / ".work/phase1/rvc"))).resolve()
 datas = [(str(upstream / "i18n/locale"), "i18n/locale")]
+build_info = os.environ.get("VOXSOLO_BUILD_INFO_FILE")
+version_file = os.environ.get("VOXSOLO_VERSION_FILE")
+if build_info:
+    datas.append((build_info, "."))
 binaries = []
 hiddenimports = [
-    "voxsolo.backend.engines.rvc", "infer.rtrvc", "infer.hubert", "infer.rmvpe",
+    "voxsolo.backend.engines.rvc", "voxsolo.backend.secure_pipe", "infer.rtrvc", "infer.hubert", "infer.rmvpe",
     "infer.module.models", "i18n.i18n", "configs.config",
     "tools.cuda_graph", "tools.file_io", "safetensors.torch",
 ]
@@ -35,8 +40,8 @@ for distribution in (
     datas += copy_metadata(distribution)
 
 a = Analysis(
-    [str(repo / "src/voxsolo/backend/main.py")],
-    pathex=[str(repo / "src"), str(upstream)],
+    [str(source_root / "src/voxsolo/backend/main.py")],
+    pathex=[str(source_root / "src"), str(upstream)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -58,5 +63,7 @@ exe = EXE(
     console=False,
     contents_directory="runtime",
     upx=False,
+    icon=str(source_root / "ui/assets/app-icon.ico"),
+    version=version_file,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="worker", upx=False)

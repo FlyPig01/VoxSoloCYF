@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import json
+from multiprocessing import AuthenticationError
 from multiprocessing.connection import Client
 import queue
 import threading
 import time
 
 from PySide6.QtCore import QObject, Signal
+from voxsolo.shared.protocol import receive_message, send_message
 
 
 class WorkerTransport(QObject):
@@ -18,7 +19,7 @@ class WorkerTransport(QObject):
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._outgoing: queue.Queue[dict] = queue.Queue()
+        self._outgoing: queue.Queue[dict] = queue.Queue(maxsize=32)
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -29,7 +30,7 @@ class WorkerTransport(QObject):
         self._thread.start()
 
     def send(self, message: dict) -> None:
-        self._outgoing.put(message)
+        self._outgoing.put_nowait(message)
 
     def stop(self) -> None:
         self._stopping.set()
@@ -55,14 +56,10 @@ class WorkerTransport(QObject):
                         message = self._outgoing.get_nowait()
                     except queue.Empty:
                         break
-                    connection.send_bytes(json.dumps(message, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+                    send_message(connection, message)
                 if connection.poll(0.04):
-                    raw = connection.recv_bytes(2 * 1024 * 1024)
-                    message = json.loads(raw.decode("utf-8"))
-                    if not isinstance(message, dict) or message.get("v") != 1:
-                        raise ValueError("声音引擎返回了不兼容的控制消息。")
-                    self.message.emit(message)
-        except (OSError, EOFError, ValueError, TimeoutError) as error:
+                    self.message.emit(receive_message(connection))
+        except (OSError, EOFError, ValueError, AuthenticationError) as error:
             if not self._stopping.is_set():
                 self.failed.emit(str(error) or "声音引擎连接已断开。")
         finally:

@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import ctypes
+from collections import deque
 import json
+import logging
 import os
 from pathlib import Path
+import queue
 import secrets
 import sys
+from time import monotonic
 import uuid
 
-from PySide6.QtCore import QObject, Property, QProcess, QProcessEnvironment, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, Property, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtCore import QUrl
+from voxsolo.shared.protocol import VERSION
+from voxsolo.shared.release import PRODUCT_VERSION, runtime_identity
 
 from .transport import WorkerTransport
+from .windows import WorkerJob
+
+log = logging.getLogger("voxsolo.frontend")
 
 
 class StudioBridge(QObject):
@@ -25,39 +33,54 @@ class StudioBridge(QObject):
     def __init__(self, root: Path, preview: bool = False, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.root = root
+        self.inherited_temp = {}
         self.preview = preview
         self._settings_path = root / "data" / "settings.json"
         self._settings = self._read_settings()
         self._inputs: list[dict] = []
         self._outputs: list[dict] = []
         self._cable: int | None = None
-        self._input = int(self._settings.get("input", -1))
-        self._output = int(self._settings.get("output", -1))
-        self._pitch = max(-12, min(12, int(self._settings.get("pitch", 0))))
-        self._block = int(self._settings.get("block_ms", 250))
-        if self._block not in (250, 200, 160, 120):
+        self._input = -1
+        self._output = -1
+        self._pitch = max(-12, min(12, self._integer_setting("pitch", 0)))
+        self._block = self._integer_setting("block_ms", 250)
+        self._supported_blocks = [250, 200, 160] if preview else []
+        if self._block not in (250, 200, 160):
             self._block = 250
         self._mode = str(self._settings.get("mode", "headphones"))
         if self._mode not in ("headphones", "cable"):
             self._mode = "headphones"
         self._monitor = bool(self._settings.get("monitor", False))
         self._state = "idle" if preview else "loading"
-        self._message = "界面预览 · 未连接声音引擎" if preview else "正在连接声音引擎…"
+        self._message = "就绪" if preview else "正在连接声音引擎…"
         self._connected = False
+        self._wire_connected = False
+        self._devices_ready = preview
+        self._capabilities = {"voice_preview": preview}
+        self._identity = None
+        self._job = None
+        self._session_id = ""
+        self._timeline = deque(maxlen=60)
+        self._retry_after = 0.0
+        self._operation_deadline = 0.0
         self._has_preview = False
         self._input_level = 0.0
         self._output_level = 0.0
         self._stats: dict = {}
         self._toast = ""
         self._next_id = 0
-        self._pending: dict[int, str] = {}
+        self._pending: dict[int, tuple[str, float]] = {}
         self._closing = False
         self._process: QProcess | None = None
         self._log_tail = ""
-        self._transport = WorkerTransport(self)
-        self._transport.connected.connect(self._on_connected)
-        self._transport.message.connect(self._on_message)
-        self._transport.failed.connect(self._on_failure)
+        self._transport = None
+        self._save_timer = QTimer(self, singleShot=True, interval=300)
+        self._save_timer.timeout.connect(self._persist)
+        self._pitch_timer = QTimer(self, singleShot=True, interval=100)
+        self._pitch_timer.timeout.connect(self._send_pitch)
+        self._deadline_timer = QTimer(self, interval=350)
+        self._deadline_timer.timeout.connect(self._check_deadlines)
+        self._deadline_timer.start()
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(self._clear_toast)
@@ -68,6 +91,10 @@ class StudioBridge(QObject):
                              {"id": 3, "name": "CABLE Input · VB-Audio"}]
             self._input, self._output, self._cable = 0, 2, 3
 
+    def _integer_setting(self, key: str, default: int) -> int:
+        value = self._settings.get(key)
+        return value if type(value) is int else default
+
     def _read_settings(self) -> dict:
         try:
             data = json.loads(self._settings_path.read_text(encoding="utf-8"))
@@ -76,16 +103,16 @@ class StudioBridge(QObject):
             return {}
 
     def _persist(self) -> None:
-        if self.preview:
+        if self.preview or not self._devices_ready:
             return
         settings = {"schema": 1, "input": self._input, "output": self._output,
-                    "input_name": self._device_name(self._inputs, self._input),
-                    "output_name": self._device_name(self._outputs, self._output),
+                    "input_name": self._device_name(self._inputs, self._input) or self._settings.get("input_name", ""),
+                    "output_name": self._device_name(self._outputs, self._output) or self._settings.get("output_name", ""),
                     "pitch": self._pitch, "block_ms": self._block,
                     "mode": self._mode, "monitor": self._monitor}
         try:
             self._settings_path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = self._settings_path.with_suffix(".json.part")
+            temporary = self._settings_path.with_suffix(f".{os.getpid()}.part")
             temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             os.replace(temporary, self._settings_path)
             self._settings = settings
@@ -107,23 +134,36 @@ class StudioBridge(QObject):
 
     @Slot()
     def launch(self) -> None:
-        if self.preview or self._process is not None:
+        if self.preview or self._closing or self._process is not None:
             return
+        try:
+            self._identity = runtime_identity(self.root)
+        except RuntimeError as error:
+            self._on_failure(str(error))
+            return
+        self._state, self._message = "loading", "正在连接声音引擎…"
+        self._devices_ready = False
+        self.changed.emit()
         address = rf"\\.\pipe\voxsolo-{uuid.uuid4().hex}"
         key = secrets.token_bytes(32)
+        self._session_id = uuid.uuid4().hex
+        log.info("session=%s Launching worker", self._session_id)
         process = QProcess(self)
         self._process = process
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("VOXSOLO_PIPE_KEY", key.hex())
         environment.insert("PYTHONDONTWRITEBYTECODE", "1")
+        for name, value in self.inherited_temp.items():
+            if value:
+                environment.insert(name, value)
         worker = self.root / "worker" / "VoxSoloWorker.exe"
         frozen = bool(getattr(sys, "frozen", False))
         if worker.is_file():
             program = str(worker)
-            arguments = ["--root", str(self.root), "--pipe", address]
+            arguments = []
             environment.insert("PYINSTALLER_RESET_ENVIRONMENT", "1")
             for name in list(environment.keys()):
-                if name.startswith("_PYI_") or name in ("_MEIPASS2", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH", "PYTHONHOME", "PYTHONPATH"):
+                if name in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH", "PYTHONHOME", "PYTHONPATH"):
                     environment.remove(name)
             if frozen:
                 bundle = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)).resolve()
@@ -136,8 +176,10 @@ class StudioBridge(QObject):
             return
         else:
             program = sys.executable
-            arguments = ["-B", "-m", "voxsolo.backend.main", "--root", str(self.root), "--pipe", address]
+            arguments = ["-B", "-m", "voxsolo.backend.main"]
             environment.insert("PYTHONPATH", str(self.root / "src"))
+        arguments += ["--root", str(self.root), "--pipe", address, "--parent-pid", str(os.getpid()),
+                      "--session-id", self._session_id]
         process.setProgram(program)
         process.setArguments(arguments)
         process.setWorkingDirectory(str(self.root))
@@ -146,6 +188,11 @@ class StudioBridge(QObject):
         process.readyReadStandardOutput.connect(self._read_worker_log)
         process.errorOccurred.connect(lambda error: self._on_failure(f"声音引擎启动失败：{process.errorString()}"))
         process.finished.connect(self._on_worker_finished)
+        process.started.connect(self._attach_job)
+        self._transport = WorkerTransport(self)
+        self._transport.connected.connect(self._on_connected)
+        self._transport.message.connect(self._on_message)
+        self._transport.failed.connect(self._on_failure)
         if frozen and os.name == "nt":
             ctypes.windll.kernel32.SetDllDirectoryW(None)
         try:
@@ -153,7 +200,26 @@ class StudioBridge(QObject):
         finally:
             if frozen and os.name == "nt":
                 ctypes.windll.kernel32.SetDllDirectoryW(str(getattr(sys, "_MEIPASS", "")))
-        self._transport.connect_pipe(address, key)
+        if self._process is process:
+            self._transport.connect_pipe(address, key)
+
+    @Slot()
+    def _attach_job(self) -> None:
+        if os.name == "nt" and self._process is not None:
+            try:
+                self._job = WorkerJob()
+                self._job.assign(self._process.processId())
+            except OSError:
+                log.exception("session=%s Job Object unavailable, worker parent watch is active", self._session_id)
+
+    def _detach_transport(self) -> None:
+        if self._transport is None:
+            return
+        self._transport.stop()
+        self._transport.connected.disconnect(self._on_connected)
+        self._transport.message.disconnect(self._on_message)
+        self._transport.failed.disconnect(self._on_failure)
+        self._transport = None
 
     @staticmethod
     def _under(entry: str, parent: Path) -> bool:
@@ -167,49 +233,87 @@ class StudioBridge(QObject):
             self._log_tail = (self._log_tail + bytes(self._process.readAllStandardOutput()).decode("utf-8", errors="replace"))[-16000:]
 
     def _on_worker_finished(self, exit_code: int, _status: QProcess.ExitStatus) -> None:
+        process = self._process
+        self._process = None
+        if process:
+            process.deleteLater()
+        if self._job:
+            self._job.close()
+            self._job = None
+        self._detach_transport()
         if not self._closing:
             tail = self._log_tail.strip().splitlines()
             detail = tail[-1] if tail else f"退出码 {exit_code}"
-            self._on_failure(f"声音引擎已退出：{detail}")
+            if self._state != "error":
+                self._on_failure(f"声音引擎已退出：{detail}")
+            self.changed.emit()
 
     @Slot()
     def _on_connected(self) -> None:
-        self._connected = True
-        if self._state == "loading":
-            self._state, self._message = "idle", "选择设备，开始试听你的声音。"
+        self._wire_connected = True
+        self._message = "正在检查程序版本…"
         self.changed.emit()
-        self._command("list_devices")
+        self._command("hello", {"build_id": self._identity["build_id"], "protocol_version": VERSION})
 
     @Slot(str)
     def _on_failure(self, message: str) -> None:
         if self._closing:
             return
         self._connected = False
+        self._wire_connected = False
+        self._operation_deadline = 0.0
+        self._pending.clear()
+        self._retry_after = monotonic() + 1.0
+        log.warning("session=%s %s", self._session_id, message)
         self._state, self._message = "error", message
         self._input_level = self._output_level = 0.0
         self.changed.emit()
         self.levelsChanged.emit()
+        self._detach_transport()
+        if self._process is not None:
+            if self._process.state() == QProcess.ProcessState.NotRunning:
+                self._on_worker_finished(-1, QProcess.ExitStatus.CrashExit)
+            else:
+                self._process.kill()
+
+    def _check_deadlines(self) -> None:
+        now = monotonic()
+        expired = next((op for op, deadline in self._pending.values() if now >= deadline), None)
+        if expired or (self._operation_deadline and now >= self._operation_deadline):
+            self._on_failure("声音引擎响应超时，请重新连接后再试。")
 
     def _command(self, operation: str, arguments: dict | None = None) -> None:
         if self.preview:
             self._show_toast("当前是界面预览，启动正常模式后即可使用声音功能。")
             return
-        if not self._connected:
+        if not self._wire_connected or self._transport is None:
             self._show_toast("声音引擎尚未连接。")
             return
         self._next_id += 1
-        self._pending[self._next_id] = operation
-        self._transport.send({"v": 1, "id": self._next_id, "op": operation, "args": arguments or {}})
+        try:
+            self._transport.send({"id": self._next_id, "op": operation, "args": arguments or {}})
+        except queue.Full:
+            self._on_failure("声音引擎未能及时处理命令，请重新连接。")
+            return
+        self._pending[self._next_id] = (operation, monotonic() + 12.0)
 
     @Slot(dict)
     def _on_message(self, message: dict) -> None:
         if "event" in message:
+            if not self._connected:
+                return
             data = message.get("data", {})
             event = message["event"]
             if event == "status":
                 self._state = data.get("state", self._state)
                 self._message = data.get("message", self._message)
                 self._has_preview = bool(data.get("has_preview", self._has_preview))
+                if self._state == "loading":
+                    self._operation_deadline = monotonic() + 150
+                elif self._state == "recording":
+                    self._operation_deadline = monotonic() + 15
+                else:
+                    self._operation_deadline = 0.0
                 if self._state not in ("running", "recording", "playing"):
                     self._input_level = self._output_level = 0.0
                     self.levelsChanged.emit()
@@ -221,22 +325,54 @@ class StudioBridge(QObject):
             elif event == "stats":
                 self._stats = data
                 self.statsChanged.emit()
+            elif event == "stage":
+                self._timeline.append(data)
             elif event == "error":
                 self._state, self._message = "error", str(data.get("message", "声音处理失败。"))
                 self.changed.emit()
             return
-        operation = self._pending.pop(message.get("id"), "")
+        operation, _ = self._pending.pop(message.get("id"), ("", 0.0))
+        if not operation:
+            return
         if not message.get("ok", False):
-            self._show_toast(str(message.get("error", "操作未能完成。")))
+            error = str(message.get("error", "操作未能完成。"))
+            if operation in ("hello", "list_devices"):
+                self._on_failure(error)
+            else:
+                self._show_toast(error)
             return
         result = message.get("result", {})
-        if operation == "list_devices":
-            self._inputs = result.get("inputs", [])
-            self._outputs = result.get("outputs", [])
+        if operation == "hello":
+            if (result.get("build_id") != self._identity["build_id"] or result.get("protocol_version") != VERSION
+                    or result.get("product_version") != self._identity["product_version"]):
+                self._on_failure("前端和声音引擎版本不匹配，请恢复整套 VoxSoloCYF 程序。")
+                return
+            supported = result.get("supported_block_ms", [])
+            if not supported or any(type(value) is not int or value <= 0 for value in supported):
+                self._on_failure("声音引擎未返回可用的音频设置。")
+                return
+            self._supported_blocks = sorted(set(supported), reverse=True)
+            if self._block not in self._supported_blocks:
+                self._block = self._supported_blocks[0]
+            capabilities = result.get("capabilities", {})
+            self._capabilities = {**capabilities, "voice_import": bool(capabilities.get("import_voice")),
+                                  "voice_preview": bool(capabilities.get("preview"))}
+            self._connected = True
+            self._message = "正在检测音频设备…"
+            self.changed.emit()
+            self._command("list_devices")
+        elif operation == "list_devices":
+            if not self._devices_ready:
+                self._state, self._message = "idle", "就绪"
+            input_name = self._device_name(self._inputs, self._input) or self._settings.get("input_name")
+            output_name = self._device_name(self._outputs, self._output) or self._settings.get("output_name")
+            self._inputs = [d for d in result.get("inputs", []) if not d["name"].upper().startswith("CABLE")]
+            self._outputs = [d for d in result.get("outputs", []) if not d["name"].upper().startswith("CABLE")]
             self._cable = result.get("cable")
-            self._input = self._restore_device(self._inputs, self._input, self._settings.get("input_name"))
-            candidates = [d for d in self._outputs if d["id"] != self._cable] or self._outputs
-            self._output = self._restore_device(candidates, self._output, self._settings.get("output_name"))
+            self._input = self._restore_device(self._inputs, input_name)
+            self._output = self._restore_device(self._outputs, output_name)
+            self._devices_ready = True
+            log.info("session=%s Devices ready", self._session_id)
             self.changed.emit()
         elif operation == "record":
             self._has_preview = bool(result.get("has_preview", self._has_preview))
@@ -253,14 +389,15 @@ class StudioBridge(QObject):
             return 0.0
 
     @staticmethod
-    def _restore_device(devices: list[dict], selected: int, name: str | None) -> int:
+    def _restore_device(devices: list[dict], name: str | None) -> int:
         if name:
-            matched = next((d["id"] for d in devices if d["name"] == name), None)
-            if matched is not None:
-                return matched
-        if any(d["id"] == selected for d in devices):
-            return selected
-        return devices[0]["id"] if devices else -1
+            matches = [d["id"] for d in devices if d["name"] == name]
+        elif len(devices) == 1:
+            matches = [devices[0]["id"]]
+        else:
+            matches = [d["id"] for d in devices if "耳机" in d["name"] or "AULA-G7" in d["name"]
+                       or any(word in d["name"].lower() for word in ("headset", "headphones"))]
+        return matches[0] if len(matches) == 1 else -1
 
     @Property("QVariantList", notify=changed)
     def inputs(self) -> list[dict]: return self._inputs
@@ -319,46 +456,138 @@ class StudioBridge(QObject):
     @Property(str, constant=True)
     def dataDirectory(self) -> str: return str(self.root / "data")
 
+    @Property("QVariantList", notify=changed)
+    def supportedBlocks(self): return self._supported_blocks
+
+    @Property("QVariantMap", notify=changed)
+    def capabilities(self): return self._capabilities
+
+    @Property(bool, notify=changed)
+    def needsDevices(self):
+        if not self._devices_ready:
+            return False
+        local_output_needed = self._mode == "headphones" or self._monitor
+        return self._input < 0 or (local_output_needed and self._output < 0) or (self._mode == "cable" and self._cable is None)
+
+    @Property(bool, notify=changed)
+    def canStart(self):
+        return (self._connected or self.preview) and self._devices_ready and not self.needsDevices and self._state in ("idle", "error")
+
+    @Property(bool, notify=changed)
+    def canStop(self):
+        return self._connected and self._devices_ready and self._state in ("running", "loading", "recording", "playing")
+
+    @Property(str, notify=changed)
+    def deviceStatus(self):
+        if not self._devices_ready:
+            saved = self._settings.get("input_name")
+            return f"{saved} · 等待确认" if saved else "正在检测设备"
+        mic = self._device_name(self._inputs, self._input) or "请选择麦克风"
+        output = ("CABLE Input" if self._cable is not None else "未检测到 VB-CABLE") if self._mode == "cable" else (
+            self._device_name(self._outputs, self._output) or "请选择耳机")
+        return f"{mic}  →  {output}"
+
+    @Property(str, constant=True)
+    def voiceName(self): return "VCTK p231"
+
+    @Property(str, constant=True)
+    def voiceDescription(self): return "女声 · RVC v2"
+
+    @Property(str, notify=changed)
+    def appVersion(self): return (self._identity or {}).get("product_version", PRODUCT_VERSION)
+
+    @Property(str, notify=statsChanged)
+    def diagnosticsText(self):
+        return json.dumps(self._stats, ensure_ascii=False, indent=2) if self._stats else "启动变声后将显示运行数据。"
+
+    @Slot()
+    def retry(self):
+        if self._process is None and monotonic() >= self._retry_after:
+            self.launch()
+
+    @Slot()
+    def exportDiagnostics(self):
+        try:
+            directory = self.root / "data" / "reports"
+            directory.mkdir(parents=True, exist_ok=True)
+            report = directory / f"diagnostics-{uuid.uuid4().hex[:8]}.json"
+            report.write_text(json.dumps({"session": self._session_id, "release": self._identity,
+                "state": self._state, "status": self._message, "devices": self.deviceStatus,
+                "stats": self._stats, "timeline": list(self._timeline), "logs": {
+                    "frontend": self._session_log("frontend.log"), "worker": self._session_log("worker.log"),
+                    "worker_stdout": self._log_tail}}, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._show_toast("诊断已保存到 data/reports。")
+        except OSError as error:
+            self._show_toast(str(error))
+
+    def _session_log(self, filename: str) -> list[str]:
+        if not self._session_id:
+            return []
+        try:
+            with (self.root / "data" / "logs" / filename).open("rb") as log_file:
+                log_file.seek(max(0, log_file.seek(0, os.SEEK_END) - 128 * 1024))
+                lines = log_file.read().decode("utf-8", errors="replace").splitlines()
+        except OSError:
+            return []
+        marker = f"session={self._session_id}"
+        return [line for line in lines if marker in line][-80:]
+
+    @Slot()
+    def openLogsDirectory(self):
+        self._open_directory(self.root / "data" / "logs")
+
     @Slot(int)
     def setInput(self, value: int) -> None:
-        self._input = value; self._persist(); self.changed.emit()
+        self._input = value
+        self._save_timer.start()
+        self.changed.emit()
 
     @Slot(int)
     def setOutput(self, value: int) -> None:
-        self._output = value; self._persist(); self.changed.emit()
+        self._output = value
+        self._save_timer.start()
+        self.changed.emit()
 
     @Slot(int)
     def setPitch(self, value: int) -> None:
-        self._pitch = max(-12, min(12, value)); self._persist(); self.changed.emit()
-        if self._state == "running": self._command("pitch", {"pitch": self._pitch})
+        self._pitch = max(-12, min(12, value))
+        self._save_timer.start()
+        self._pitch_timer.start()
+        self.changed.emit()
+
+    def _send_pitch(self):
+        if self._state == "running":
+            self._command("pitch", {"pitch": self._pitch})
 
     @Slot(int)
     def setBlock(self, value: int) -> None:
-        if value in (250, 200, 160, 120):
-            self._block = value; self._persist(); self.changed.emit()
+        if value in self._supported_blocks:
+            self._block = value
+            self._save_timer.start()
+            self.changed.emit()
 
     @Slot(str)
     def setMode(self, value: str) -> None:
         if value in ("headphones", "cable"):
-            self._mode = value; self._persist(); self.changed.emit()
+            self._mode = value
+            self._save_timer.start()
+            self.changed.emit()
 
     @Slot(bool)
     def setMonitoring(self, value: bool) -> None:
-        self._monitor = value; self._persist(); self.changed.emit()
+        self._monitor = value
+        self._save_timer.start()
+        self.changed.emit()
 
     @Slot()
     def refreshDevices(self) -> None: self._command("list_devices")
 
     @Slot()
     def toggleSession(self) -> None:
-        if self._state == "running":
+        if self.canStop:
             self._command("stop")
             return
-        if self._input < 0 or self._output < 0:
-            self._show_toast("请先选择耳机麦克风和耳机输出。")
-            return
-        if self._mode == "cable" and self._cable is None:
-            self._show_toast("未检测到 VB-CABLE，请先在设备设置中检查虚拟音频线。")
+        if not self.canStart:
             return
         self._command("start", {"input": self._input,
                                "output": self._cable if self._mode == "cable" else self._output,
@@ -384,22 +613,30 @@ class StudioBridge(QObject):
 
     @Slot()
     def openDataDirectory(self) -> None:
-        directory = self.root / "data"
-        directory.mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
+        self._open_directory(self.root / "data")
+
+    def _open_directory(self, directory):
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
+        except OSError as error:
+            self._show_toast(str(error))
 
     @Slot()
     def shutdown(self) -> None:
         if self._closing:
             return
         self._closing = True
-        self._persist()
-        if self._connected:
+        if self._save_timer.isActive():
+            self._save_timer.stop()
+            self._persist()
+        if self._wire_connected:
             self._command("shutdown")
         if self._process is not None and self._process.state() != QProcess.ProcessState.NotRunning:
-            if not self._process.waitForFinished(1400):
-                self._process.terminate()
-                if not self._process.waitForFinished(400):
-                    self._process.kill()
-                    self._process.waitForFinished(400)
-        self._transport.stop()
+            process = self._process
+            if not process.waitForFinished(1600):
+                process.kill()
+                process.waitForFinished(400)
+        if self._job:
+            self._job.close()
+        self._detach_transport()

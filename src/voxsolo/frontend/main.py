@@ -3,40 +3,82 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 from pathlib import Path
 import sys
+from time import monotonic
 
 
 def main() -> int:
+    started = monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path)
     parser.add_argument("--preview-ui", action="store_true")
     parser.add_argument("--smoke-ui", action="store_true", help="Load QML without the worker, then exit with its status")
+    parser.add_argument("--release-check", action="store_true", help="Verify the window, worker version and device enumeration")
     parser.add_argument("--screenshot", type=Path, help="Save a window PNG; --smoke-ui exits after capture")
     args = parser.parse_args()
     root = (args.root or (Path(sys.executable).parent if getattr(sys, "frozen", False)
                           else Path(__file__).resolve().parents[3])).resolve()
-    cache = root / "data" / "cache"
+    inherited_temp = {name: os.environ.get(name, "") for name in ("TEMP", "TMP")}
+    cache = root / "data" / "cache" / "gui"
+    startup_error = None
     for variable, suffix in (("QML_DISK_CACHE_PATH", "qml"), ("QT_SHADER_CACHE_PATH", "shaders"),
                              ("TEMP", "tmp"), ("TMP", "tmp")):
         target = cache / suffix
-        target.mkdir(parents=True, exist_ok=True)
-        os.environ[variable] = str(target)
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            os.environ[variable] = str(target)
+        except OSError as error:
+            startup_error = error
+            break
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
     from PySide6.QtCore import QTimer, QUrl
-    from PySide6.QtGui import QFont
+    from PySide6.QtGui import QFont, QIcon
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
     from voxsolo.frontend.bridge import StudioBridge
+    from voxsolo.frontend.windows import LocalInstance
 
     application = QApplication([sys.argv[0]])
     application.setApplicationName("VoxSoloCYF")
     application.setOrganizationName("VoxSoloCYF")
     application.setFont(QFont("Microsoft YaHei UI", 10))
+    icon = QIcon(str(root / "ui" / "assets" / "app-icon.ico"))
+    application.setWindowIcon(icon)
+    if startup_error:
+        if not args.release_check and not args.smoke_ui:
+            QMessageBox.warning(None, "VoxSoloCYF", "软件目录无法写入。请将整个目录移到可写位置后重新打开。")
+        return 4
+    from logging.handlers import RotatingFileHandler
+
+    try:
+        log_directory = root / "data" / "logs"
+        log_directory.mkdir(parents=True, exist_ok=True)
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=[
+            RotatingFileHandler(log_directory / "frontend.log", maxBytes=2 * 1024**2, backupCount=2, encoding="utf-8")])
+    except OSError:
+        if not args.release_check and not args.smoke_ui:
+            QMessageBox.warning(None, "VoxSoloCYF", "无法写入软件日志目录。请将整个目录移到可写位置。")
+        return 4
+    log = logging.getLogger(__name__)
+    instance = None
+    if not args.preview_ui and not args.smoke_ui:
+        instance = LocalInstance(root)
+        try:
+            if not instance.acquire():
+                return 5 if args.release_check else 0
+        except RuntimeError as error:
+            log.exception("Single-instance activation failed")
+            if not args.release_check:
+                QMessageBox.warning(None, "VoxSoloCYF", f"无法启动软件窗口。{error}")
+            return 5
+        application.aboutToQuit.connect(instance.close)
     bridge = StudioBridge(root, preview=args.preview_ui or args.smoke_ui)
+    bridge.inherited_temp = inherited_temp
     application.aboutToQuit.connect(bridge.shutdown)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("studio", bridge)
@@ -46,6 +88,38 @@ def main() -> int:
         if sys.stderr is not None:
             print("QML load failed: " + str(root / "ui" / "Main.qml"), file=sys.stderr)
         return 2
+    window = engine.rootObjects()[0]
+    log.info("Window loaded in %.0f ms", (monotonic() - started) * 1000)
+
+    def show_window():
+        window.showNormal()
+        window.raise_()
+        window.requestActivate()
+
+    if instance is not None:
+        instance.activated.connect(show_window)
+    tray = None
+    if not args.smoke_ui and not args.release_check and not args.preview_ui and QSystemTrayIcon.isSystemTrayAvailable():
+        tray = QSystemTrayIcon(icon, application)
+        tray.setToolTip("VoxSoloCYF")
+        tray_menu = QMenu()
+        tray_menu.addAction("打开 VoxSoloCYF", show_window)
+        tray_menu.addAction("退出", application.quit)
+        tray.setContextMenu(tray_menu)
+        tray.activated.connect(lambda reason: show_window() if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
+        tray.show()
+
+    if args.release_check:
+        def exit_when_checked():
+            if bridge.state == "error":
+                application.exit(7)
+            elif bridge.connected and bridge.state == "idle":
+                log.info("Release check passed in %.0f ms", (monotonic() - started) * 1000)
+                application.quit()
+
+        bridge.changed.connect(exit_when_checked)
+        QTimer.singleShot(55000, lambda: application.exit(8))
 
     def capture_or_exit() -> None:
         if args.screenshot:

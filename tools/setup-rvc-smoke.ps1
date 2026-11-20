@@ -1,6 +1,7 @@
 param(
     [string] $PythonIndex = 'https://pypi.org/simple',
-    [string] $TorchIndex = 'https://download-r2.pytorch.org/whl/cu118'
+    [string] $TorchIndex = 'https://download-r2.pytorch.org/whl/cu118',
+    [switch] $Desktop
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,8 +61,10 @@ try {
         }
     }
     # Direct wheel references keep Python dependencies on the chosen Python index.
-    Invoke-Checked uv (@('pip', 'install', '--python', $python, '--only-binary', ':all:',
-        '--default-index', $PythonIndex, '-r', $requirements) + $wheelArguments)
+    $installArguments = @('pip', 'install', '--python', $python, '--only-binary', ':all:',
+        '--default-index', $PythonIndex, '-r', $requirements)
+    if ($Desktop) { $installArguments += @('-r', (Join-Path $repo 'locks/desktop-win-x64-py312.txt')) }
+    Invoke-Checked uv ($installArguments + $wheelArguments)
     Invoke-Checked uv @('pip', 'check', '--python', $python)
 } finally {
     $env:UV_CACHE_DIR = $previousCache

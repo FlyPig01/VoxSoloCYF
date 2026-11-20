@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>VoxSoloCYF</title>
+  <desc>An original V-shaped voice waveform on a dark green rounded square.</desc>
+  <rect x="12" y="12" width="232" height="232" rx="58" fill="#173D30"/>
+  <path d="M58 80 L101 180 L129 113 L151 155 L198 80" fill="none" stroke="#8DE5B1" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

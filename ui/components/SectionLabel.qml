@@ -1,7 +1,8 @@
 import QtQuick
+import "../theme" as T
 
 Text {
-    color: "#9BADB8"
-    font.family: "Microsoft YaHei UI"
+    color: T.Theme.secondary
+    font.family: T.Theme.fontFamily
     font.pixelSize: 12
 }

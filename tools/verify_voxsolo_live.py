@@ -30,10 +30,13 @@ class CableCapture:
         self.data = np.zeros(RATE * seconds, dtype=np.float32)
         self.used = 0
         self.overflows = 0
+        self.started_at = None
         self.stream = sd.InputStream(device=device, samplerate=RATE, channels=1,
                                      dtype="float32", callback=self.capture)
 
     def capture(self, samples, frames, timing, status):
+        if self.started_at is None:
+            self.started_at = monotonic() + timing.inputBufferAdcTime - timing.currentTime
         self.overflows += int(status.input_overflow)
         count = min(frames, len(self.data) - self.used)
         self.data[self.used:self.used + count] = samples[:count, 0]
@@ -45,7 +48,11 @@ def cable_probe(output, capture):
     noise = np.random.default_rng(42).standard_normal(RATE // 10)
     marker = np.convolve(noise, firwin(65, 3500, fs=RATE), mode="same").astype(np.float32)
     marker *= 0.03 / np.max(np.abs(marker))
-    buffer[:len(marker)] = marker
+    # Give a newly opened WASAPI output a silent lead-in so its initial driver
+    # scheduling does not truncate the measurement marker. The known lead-in
+    # is included in the DAC timestamp and is not counted as cable latency.
+    marker_start = RATE // 10
+    buffer[marker_start:marker_start + len(marker)] = marker
     cursor = 0
     sent = received = None
 
@@ -53,7 +60,7 @@ def cable_probe(output, capture):
         nonlocal cursor, sent
         data.fill(0)
         if sent is None:
-            sent = monotonic() + timing.outputBufferDacTime - timing.currentTime
+            sent = monotonic() + timing.outputBufferDacTime - timing.currentTime + marker_start / RATE
         count = min(frames, len(buffer) - cursor)
         data[:count, :] = buffer[cursor:cursor + count, None]
         cursor += count
@@ -74,9 +81,10 @@ def cable_probe(output, capture):
     samples = recorded.data[:recorded.used]
     offset = int(np.argmax(correlate(samples, marker, mode="valid", method="fft")))
     score = float(np.corrcoef(samples[offset:offset + len(marker)], marker)[0, 1])
-    if score < 0.8 or sent is None or received is None:
+    if score < 0.8 or sent is None or received is None or recorded.overflows:
         raise RuntimeError(f"VB-CABLE probe failed: correlation {score:.3f}")
     return {"correlation": round(score, 4), "latency_ms": round((received + offset / RATE - sent) * 1000, 2),
+            "marker_lead_in_ms": marker_start / RATE * 1000, "capture_overflows": recorded.overflows,
             "scope": "Virtual cable only, WASAPI ADC/DAC estimates mapped to the host clock"}
 
 
@@ -179,18 +187,25 @@ def exercise(bundle, executable, lengths, seconds, output):
         return message.get("event") == "status" and message["data"]["state"] == state
 
     with worker_connection(bundle, executable) as (connection, process):
+        identity = expect_ok(connection, 3, "hello")
+        # Windows venv launchers can remain as a tiny forwarding process while
+        # the real Python worker runs in a child. Measure the connected worker,
+        # whose PID comes from its diagnostics, rather than the launcher PID.
+        worker_diagnostics = expect_ok(connection, 4, "diagnostics")
+        worker_pid = worker_diagnostics["worker_pid"]
         devices = expect_ok(connection, 1, "list_devices")
         capture_device = get_cable_capture()
         cable = devices["cable"]
         if cable is None:
             raise RuntimeError("CABLE Input not found")
-        results = {"cable_probe": cable_probe(cable, capture_device), "runs": [], "executable": executable}
+        results = {"identity": identity, "cable_probe": cable_probe(cable, capture_device),
+                   "worker_pid": worker_pid, "launcher_pid": process.pid,
+                   "runs": [], "executable": executable}
         send_message(connection, {"id": 2, "op": "start", "args": {"mode": "invalid", "output": cable}})
         fault = until(connection, lambda message: has_state(message, "error"), 10, ignore)
         results["invalid_start_rejected"] = fault["data"]["state"] == "error"
         for number, block in enumerate(lengths):
             stats = []
-            started = monotonic()
 
             def update(message):
                 if message.get("event") == "error":
@@ -198,21 +213,26 @@ def exercise(bundle, executable, lengths, seconds, output):
                 if message.get("event") == "stats":
                     stats.append(message["data"])
 
-            send_message(connection, {"id": 100 + number, "op": "start", "args": {
-                "mode": "cable", "input": devices["inputs"][0]["id"], "output": cable,
-                "monitor": None, "block_ms": block, "pitch": 0}})
-            until(connection, lambda message: has_state(message, "running"), 150, update)
-            startup = monotonic() - started
-            capture = CableCapture(capture_device, seconds + 3)
+            capture = CableCapture(capture_device, seconds + 170)
             with capture.stream:
+                started = monotonic()
+                send_message(connection, {"id": 100 + number, "op": "start", "args": {
+                    "mode": "cable", "input": devices["inputs"][0]["id"], "output": cable,
+                    "monitor": None, "block_ms": block, "pitch": 0}})
+                until(connection, lambda message: has_state(message, "running"), 150, update)
+                startup = monotonic() - started
                 until(connection, lambda message: (message.get("event") == "stats" and
                       message["data"]["blocks"] >= (seconds * 1000 + block - 1) // block), seconds + 15, update)
-                memory = working_set(process.pid)
+                memory = working_set(worker_pid)
                 send_message(connection, {"id": 200 + number, "op": "stop", "args": {}})
                 until(connection, lambda message: has_state(message, "idle"), 10, update)
                 sleep(0.6)
             signal = capture.data[:capture.used]
-            analysis = signal[int(0.8 * RATE):max(int(0.8 * RATE), capture.used - int(0.7 * RATE))]
+            audible = np.flatnonzero(np.abs(signal) >= 0.01)
+            if not len(audible) or capture.started_at is None:
+                raise RuntimeError(f"No converted audio captured in the {block} ms run")
+            first_sound = capture.started_at + audible[0] / RATE - started
+            analysis = signal[audible[0]:capture.used - int(0.7 * RATE)]
             if not len(analysis) or not np.isfinite(analysis).all() or np.max(np.abs(analysis)) < 0.01:
                 raise RuntimeError(f"No converted audio captured in the {block} ms run")
             sf.write(output / f"cable-{block}ms.wav", signal, RATE, subtype="PCM_16")
@@ -225,6 +245,10 @@ def exercise(bundle, executable, lengths, seconds, output):
             passed = (dropouts == 0 and capture.overflows == 0 and quiet_after_stop and
                       final["processing_p95_ms"] < block * 0.8 and queue_growth < RATE * block / 1000)
             row = {**final, "passed": passed, "startup_seconds": round(startup, 2), "worker_memory": memory,
+                   "first_sound_seconds": round(float(first_sound), 2),
+                   "ready_to_first_sound_ms": round(float((first_sound - startup) * 1000), 2),
+                   "first_sound_scope": "Start command to first >=0.01 full-scale sample at VB-CABLE capture; no real microphone/VRChat latency",
+                   "session_order": number + 1, "worker_pid": worker_pid,
                    "seconds_requested": seconds, "capture_overflows": capture.overflows,
                    "capture_rms": round(float(np.sqrt(np.mean(analysis**2))), 5),
                    "output_queue_growth_frames": queue_growth, "silent_after_stop": quiet_after_stop}
@@ -239,7 +263,7 @@ def exercise(bundle, executable, lengths, seconds, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", type=Path, default=ROOT / "dist" / "VoxSoloCYF-Test")
+    parser.add_argument("--bundle", type=Path, default=ROOT / "dist" / "VoxSoloCYF")
     parser.add_argument("--source", action="store_true")
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--lengths", type=int, nargs="+", default=[250, 200, 160])

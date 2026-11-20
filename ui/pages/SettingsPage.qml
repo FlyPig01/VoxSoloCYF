@@ -1,0 +1,158 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+import "../theme" as T
+
+Item {
+    id: page
+    objectName: "settingsPage"
+    required property var vm
+    property bool advanced: false
+    readonly property bool adjustable: ["running", "loading", "recording", "playing"].indexOf(vm.state) < 0
+
+    function supportedBlocks() {
+        var values = vm.supportedBlocks !== undefined ? vm.supportedBlocks : [250];
+        var result = [];
+        for (var i = 0; i < values.length; ++i)
+            result.push({id:values[i],name:values[i] + " ms"});
+        return result;
+    }
+    function metric(key, digits) {
+        var value = vm.stats[key];
+        return value === undefined || value === null ? "—" : Number(value).toFixed(digits || 0);
+    }
+
+    ColumnLayout {
+        anchors.fill: parent; spacing: 22
+        PageHeader { Layout.fillWidth: true; title: "设置"; subtitle: "设备、声音与软件偏好。" }
+        ScrollView {
+            id: scroll
+            Layout.fillWidth: true; Layout.fillHeight: true
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+                width: scroll.availableWidth
+                spacing: 18
+                Panel {
+                    Layout.fillWidth: true; implicitHeight: 218
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: 23; spacing: 17
+                        RowLayout {
+                            Text { text: "音频设备"; color: T.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
+                            Item { Layout.fillWidth: true }
+                            StudioButton { text: "刷新设备"; compact: true; tone: "subtle"; enabled: page.adjustable; onClicked: page.vm.refreshDevices() }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 18
+                            ColumnLayout { Layout.fillWidth: true; spacing: 9; SectionLabel { text: "麦克风" } DeviceSelect { Layout.fillWidth: true; devices: page.vm.inputs; selectedId: page.vm.inputDevice; enabled: page.adjustable; placeholder: "请选择麦克风"; onDeviceSelected: function(id) { page.vm.setInput(id); } } }
+                            ColumnLayout { Layout.fillWidth: true; spacing: 9; SectionLabel { text: "耳机 / 试听输出" } DeviceSelect { Layout.fillWidth: true; devices: page.vm.outputs; selectedId: page.vm.outputDevice; enabled: page.adjustable; placeholder: "请选择耳机"; onDeviceSelected: function(id) { page.vm.setOutput(id); } } }
+                        }
+                        Text {
+                            text: page.vm.deviceStatus !== undefined ? page.vm.deviceStatus : page.vm.cableDevice >= 0 ? "已检测到虚拟麦克风。VRChat 中请选择 CABLE Output。" : "尚未检测到虚拟麦克风，耳机试听仍可使用。"
+                            color: T.Theme.secondary; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        }
+                    }
+                }
+                Panel {
+                    Layout.fillWidth: true; implicitHeight: 247
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: 23; spacing: 17
+                        Text { text: "声音"; color: T.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
+                        RowLayout {
+                            Text { text: "音高调整"; color: T.Theme.text; font.pixelSize: 12 }
+                            Item { Layout.fillWidth: true }
+                            Slider {
+                                id: pitch
+                                from: -12; to: 12; stepSize: 1; value: page.vm.pitch
+                                enabled: ["loading", "recording", "playing"].indexOf(page.vm.state) < 0
+                                Layout.preferredWidth: 215
+                                onMoved: page.vm.setPitch(Math.round(value))
+                                background: Rectangle { x: pitch.leftPadding; y: pitch.topPadding + pitch.availableHeight / 2 - 2; width: pitch.availableWidth; height: 4; radius: 2; color: "#DFE8E3"; Rectangle { width: pitch.visualPosition * parent.width; height: parent.height; radius: 2; color: T.Theme.accent } }
+                                handle: Rectangle { x: pitch.leftPadding + pitch.visualPosition * (pitch.availableWidth - width); y: pitch.topPadding + pitch.availableHeight / 2 - height / 2; width: 15; height: 15; radius: 8; color: T.Theme.accent }
+                            }
+                            Text { text: (page.vm.pitch > 0 ? "+" : "") + page.vm.pitch + " 半音"; color: T.Theme.accent; font.pixelSize: 12; Layout.preferredWidth: 63; horizontalAlignment: Text.AlignRight }
+                        }
+                        RowLayout {
+                            ColumnLayout { spacing: 5; Text { text: "使用虚拟麦克风时同时监听"; color: T.Theme.text; font.pixelSize: 12 } Text { text: "通过所选耳机听到变声结果。"; color: T.Theme.secondary; font.pixelSize: 11 } }
+                            Item { Layout.fillWidth: true }
+                            Toggle { checked: page.vm.monitoring; enabled: page.adjustable; onToggled: page.vm.setMonitoring(checked) }
+                        }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border }
+                        RowLayout { Text { text: "全局快捷键"; color: T.Theme.text; font.pixelSize: 12 } Item { Layout.fillWidth: true } Text { text: "尚未开放"; color: T.Theme.muted; font.pixelSize: 11 } }
+                    }
+                }
+                Panel {
+                    Layout.fillWidth: true; implicitHeight: 103
+                    RowLayout {
+                        anchors.fill: parent; anchors.margins: 23; spacing: 20
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 9
+                            Text { text: "数据位置"; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            Text { text: page.vm.dataDirectory; color: T.Theme.secondary; font.pixelSize: 10; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                        }
+                        StudioButton { text: "打开文件夹"; onClicked: page.vm.openDataDirectory() }
+                    }
+                }
+                Panel {
+                    Layout.fillWidth: true
+                    implicitHeight: advancedColumn.implicitHeight + 46
+                    ColumnLayout {
+                        id: advancedColumn
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                        anchors.margins: 23
+                        spacing: 21
+                        RowLayout {
+                            Text { text: "高级与诊断"; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            Item { Layout.fillWidth: true }
+                            StudioButton { text: page.advanced ? "收起  ↑" : "展开  ↓"; compact: true; tone: "subtle"; onClicked: page.advanced = !page.advanced }
+                        }
+                        ColumnLayout {
+                            visible: page.advanced
+                            Layout.fillWidth: true; spacing: 20
+                            RowLayout {
+                                ColumnLayout { spacing: 6; Text { text: "音频块长度"; color: T.Theme.text; font.pixelSize: 12 } Text { text: "较小的音频块响应更快，需要更充足的处理余量。"; color: T.Theme.secondary; font.pixelSize: 10 } }
+                                Item { Layout.fillWidth: true }
+                                DeviceSelect { devices: page.supportedBlocks(); selectedId: page.vm.blockMs; enabled: page.adjustable; implicitWidth: 130; onDeviceSelected: function(id) { page.vm.setBlock(id); } }
+                            }
+                            Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 28
+                                Metric { label: "块处理 · P95"; value: page.metric("processing_p95_ms", 1); unit: "ms"; Layout.fillWidth: true }
+                                Metric { label: "欠载"; value: page.metric("underrun_frames"); unit: "帧"; Layout.fillWidth: true }
+                                Metric { label: "丢弃"; value: page.metric("dropped_frames"); unit: "帧"; Layout.fillWidth: true }
+                                Metric { label: "输入队列峰值"; value: page.metric("input_queue_max"); unit: ""; Layout.fillWidth: true }
+                            }
+                            Text { text: "块处理耗时不包含全部设备与应用延迟。未运行时，保留最近一次会话的数据。"; color: T.Theme.muted; font.pixelSize: 10; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                            LevelMeter { Layout.fillWidth: true; level: page.vm.inputLevel; label: "输入" }
+                            LevelMeter { Layout.fillWidth: true; level: page.vm.outputLevel; label: "输出" }
+                            Text {
+                                visible: page.vm.diagnosticsText !== undefined && page.vm.diagnosticsText.length > 0
+                                text: page.vm.diagnosticsText !== undefined ? page.vm.diagnosticsText : ""
+                                color: T.Theme.secondary; font.pixelSize: 10; font.family: "Consolas"
+                                wrapMode: Text.Wrap; Layout.fillWidth: true
+                            }
+                            RowLayout {
+                                StudioButton { text: "导出诊断报告"; enabled: page.vm.exportDiagnostics !== undefined; onClicked: page.vm.exportDiagnostics() }
+                                StudioButton { text: "打开日志"; enabled: page.vm.openLogsDirectory !== undefined; onClicked: page.vm.openLogsDirectory() }
+                                Item { Layout.fillWidth: true }
+                            }
+                        }
+                    }
+                }
+                Panel {
+                    Layout.fillWidth: true; implicitHeight: 91
+                    RowLayout {
+                        anchors.fill: parent; anchors.margins: 23
+                        ColumnLayout { spacing: 7; Text { text: "关于 VoxSoloCYF"; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold } Text { text: "本地实时声音转换"; color: T.Theme.secondary; font.pixelSize: 11 } }
+                        Item { Layout.fillWidth: true }
+                        Text { text: page.vm.appVersion !== undefined ? page.vm.appVersion : "版本信息待连接"; color: T.Theme.muted; font.pixelSize: 11 }
+                    }
+                }
+                Item { Layout.preferredHeight: 5 }
+            }
+        }
+    }
+}
