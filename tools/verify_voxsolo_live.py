@@ -23,6 +23,25 @@ from voxsolo.shared.protocol import receive_message, send_message
 
 RATE = 48000
 SAMPLE = ROOT / ".work" / "phase1" / "samples" / "5703-47212-0000.wav"
+SOUND_WINDOW_MS = 10
+SOUND_WINDOWS = 3
+SOUND_RMS_THRESHOLD = 0.005
+
+
+def first_sustained_sound(samples):
+    """Find speech energy, excluding isolated WASAPI stream-opening clicks."""
+    frames = RATE * SOUND_WINDOW_MS // 1000
+    usable = len(samples) // frames * frames
+    if usable < frames * SOUND_WINDOWS:
+        raise RuntimeError("Capture is too short to detect sustained audio")
+    windows = samples[:usable].reshape(-1, frames)
+    rms = np.sqrt(np.mean(np.square(windows, dtype=np.float64), axis=1))
+    counts = np.convolve((rms >= SOUND_RMS_THRESHOLD).astype(np.int8),
+                         np.ones(SOUND_WINDOWS, dtype=np.int8), mode="valid")
+    candidates = np.flatnonzero(counts == SOUND_WINDOWS)
+    if not len(candidates):
+        raise RuntimeError("No sustained converted audio captured")
+    return int(candidates[0]) * frames
 
 
 class CableCapture:
@@ -200,6 +219,9 @@ def exercise(bundle, executable, lengths, seconds, output):
             raise RuntimeError("CABLE Input not found")
         results = {"identity": identity, "cable_probe": cable_probe(cable, capture_device),
                    "worker_pid": worker_pid, "launcher_pid": process.pid,
+                   "first_sound_definition": {"rms_threshold": SOUND_RMS_THRESHOLD,
+                                              "window_ms": SOUND_WINDOW_MS,
+                                              "consecutive_windows": SOUND_WINDOWS},
                    "runs": [], "executable": executable}
         send_message(connection, {"id": 2, "op": "start", "args": {"mode": "invalid", "output": cable}})
         fault = until(connection, lambda message: has_state(message, "error"), 10, ignore)
@@ -231,8 +253,10 @@ def exercise(bundle, executable, lengths, seconds, output):
             audible = np.flatnonzero(np.abs(signal) >= 0.01)
             if not len(audible) or capture.started_at is None:
                 raise RuntimeError(f"No converted audio captured in the {block} ms run")
-            first_sound = capture.started_at + audible[0] / RATE - started
-            analysis = signal[audible[0]:capture.used - int(0.7 * RATE)]
+            sound_frame = first_sustained_sound(signal)
+            first_sound = capture.started_at + sound_frame / RATE - started
+            first_peak = capture.started_at + audible[0] / RATE - started
+            analysis = signal[sound_frame:capture.used - int(0.7 * RATE)]
             if not len(analysis) or not np.isfinite(analysis).all() or np.max(np.abs(analysis)) < 0.01:
                 raise RuntimeError(f"No converted audio captured in the {block} ms run")
             sf.write(output / f"cable-{block}ms.wav", signal, RATE, subtype="PCM_16")
@@ -246,8 +270,9 @@ def exercise(bundle, executable, lengths, seconds, output):
                       final["processing_p95_ms"] < block * 0.8 and queue_growth < RATE * block / 1000)
             row = {**final, "passed": passed, "startup_seconds": round(startup, 2), "worker_memory": memory,
                    "first_sound_seconds": round(float(first_sound), 2),
+                   "first_peak_seconds": round(float(first_peak), 2),
                    "ready_to_first_sound_ms": round(float((first_sound - startup) * 1000), 2),
-                   "first_sound_scope": "Start command to first >=0.01 full-scale sample at VB-CABLE capture; no real microphone/VRChat latency",
+                   "first_sound_scope": "Start command to first three consecutive 10 ms windows with RMS >=0.005 at VB-CABLE capture; no real microphone/VRChat latency",
                    "session_order": number + 1, "worker_pid": worker_pid,
                    "seconds_requested": seconds, "capture_overflows": capture.overflows,
                    "capture_rms": round(float(np.sqrt(np.mean(analysis**2))), 5),

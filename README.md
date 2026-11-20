@@ -29,4 +29,4 @@ $env:PYTHONPATH = Join-Path (Get-Location) 'src'
 
 外置 `ui/` 包含 QML 页面、主题和图标。`src/voxsolo/frontend/` 管理界面状态和子进程。`src/voxsolo/backend/` 独立提供设备、音频会话和 RVC 推理。`src/voxsolo/shared/` 定义控制协议、模型路径和构建身份。前端可用预览模式独立运行。后端可通过 `VoxSoloWorker.exe --root <软件目录> --list-devices` 独立枚举设备，结果保存在 `data/reports/devices.json`。
 
-目录、实现与验收要求见 [界面改版与工程加固方案](docs/界面改版与工程加固方案.md) 和 [打包文档](packaging/README.md)。原始 GPU 原型的命令、样本出处及实测见 [第一步 GPU 实测](docs/第一步-GPU实测.md)。
+目录、实现与验收要求见 [界面改版与工程加固方案](docs/界面改版与工程加固方案.md) 和 [打包文档](packaging/README.md)。本轮测试见 [便携版验收](docs/便携版验收.md)。原始 GPU 原型的命令、样本出处及实测见 [第一步 GPU 实测](docs/第一步-GPU实测.md)。
