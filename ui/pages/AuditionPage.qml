@@ -16,6 +16,11 @@ Item {
         anchors.fill: parent; spacing: 24
         PageHeader {
             Layout.fillWidth: true; title: "试听"; subtitle: "用同一句话，对比原声与变声。"
+            StudioButton {
+                text: "保存录音"
+                enabled: page.vm.hasPreview && page.idle && page.vm.connected
+                onClicked: page.vm.savePreview()
+            }
         }
         Panel {
             Layout.fillWidth: true; implicitHeight: 216
@@ -59,7 +64,7 @@ Item {
                 }
             }
         }
-        Text { text: "录音仅保留在本次运行中，重新录制或退出软件后清空。"; color: T.Theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Text { text: "录音默认保留在内存中，重新录制或退出后清空；主动点击“保存录音”才会写入文件。"; color: T.Theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
         Item { Layout.fillHeight: true }
     }
 }

@@ -46,3 +46,5 @@ $assets = '.work/phase1/rvc/assets'
 ```
 
 试听 WAV 和逐块计时 JSON 位于 `.work/phase1/results/`。冒烟测试包默认生成到 `.work/phase1/frozen/rvc-smoke/`，`-OutputRoot` 指定的是其父目录。该目录保存第一阶段的命令行测试 EXE、运行库和模型；正式软件仍位于 `dist/VoxSoloCYF/`。已有冒烟输出时可用 `-OutputRoot` 选择另一个目录，避免覆盖历史测试包。2026-11-21 起旧 `dist/rvc-smoke/` 完整迁移至上述开发目录。p231 是开发测试音色，正式内置音色仍待选定。样本语音为 Garth Comira 朗读，来自 LibriSpeech，依据 CC BY 4.0，转换输出为改编音频。[样本署名](https://librosa.org/data/audio/5703-47212-0000.txt) · [p231 模型卡](https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample)
+
+迁移前后对 4,641 个文件逐一核对 SHA-256、大小与相对路径，854 个子目录完整保留；文件总量为 5,632,467,972 字节。记录位于 `.work/phase1/rvc-smoke-migration.json`。随后从结果目录运行 `verify-rvc-smoke.ps1 -Frozen`，无索引和 0.3 索引两组均通过，新路径的 EXE 本地加载模型并输出完整 14.84 秒音频。索引组 61 个测量块检索成功，没有吞掉异常。该复核确认历史冻结包迁移后可用，没有重建 EXE；常规正式构建不包含冒烟包，也不生成 ZIP。

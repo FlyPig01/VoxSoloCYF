@@ -192,6 +192,8 @@ def working_set(pid):
 
 
 def exercise(bundle, executable, lengths, seconds, output):
+    output.mkdir(parents=True, exist_ok=True)
+
     def ignore(message):
         pass
 

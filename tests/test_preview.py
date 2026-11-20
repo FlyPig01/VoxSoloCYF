@@ -2,12 +2,14 @@
 
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 import numpy as np
+import soundfile as sf
 
 from voxsolo.backend.main import Worker
 from voxsolo.backend.session import preview
@@ -93,7 +95,7 @@ class PlaybackLevelTests(unittest.TestCase):
         np.testing.assert_array_equal(engine.process.call_args_list[0].args[0][:len(original)], original)
 
 
-class MemoryOnlyPreviewTests(unittest.TestCase):
+class PreviewLifecycleTests(unittest.TestCase):
     def setUp(self):
         self.outbox_patch = mock.patch("voxsolo.backend.main.Outbox")
         self.outbox_patch.start()
@@ -103,7 +105,10 @@ class MemoryOnlyPreviewTests(unittest.TestCase):
         self.addCleanup(self.com_patch.stop)
         audio = SimpleNamespace(devices=lambda: {"inputs": [{"id": 1, "name": "Test microphone"}],
                                                 "outputs": [{"id": 2, "name": "Test headphones"}]})
-        self.worker = Worker(Path("unused-test-root"), audio, mock.Mock())
+        directory = TemporaryDirectory(prefix="voxsolo-preview-test-")
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.worker = Worker(self.root, audio, mock.Mock())
         self.worker.get_engine = mock.Mock(return_value=mock.Mock())
         self.events = []
         self.worker.emit = lambda event, data: self.events.append((event, data))
@@ -134,7 +139,8 @@ class MemoryOnlyPreviewTests(unittest.TestCase):
         self.assertIs(self.worker.samples["converted"], converted)
 
     def test_failed_rerecord_does_not_restore_previous_samples(self):
-        with mock.patch.object(preview, "record", side_effect=RuntimeError("synthetic capture failure")):
+        with mock.patch.object(preview, "record", side_effect=RuntimeError("synthetic capture failure")), \
+                self.assertLogs("voxsolo.worker", level="ERROR"):
             self.record()
         self.assertEqual(self.worker.samples, {})
         self.assertEqual(self.statuses()[-1]["state"], "error")
@@ -160,10 +166,51 @@ class MemoryOnlyPreviewTests(unittest.TestCase):
         self.assertTrue(self.worker.samples)
         self.assertEqual(self.events, [])
 
-    def test_save_command_is_removed(self):
-        with self.assertRaisesRegex(ValueError, "未知命令 save"):
+    def test_explicit_save_writes_original_pcm_without_playback_gain(self):
+        before = {name: samples.copy() for name, samples in self.worker.samples.items()}
+        self.assertEqual(list(self.root.iterdir()), [])
+        result = self.worker.dispatch("save", {})
+        directory = Path(result["path"])
+        self.assertEqual(directory, self.root / "data/recordings")
+        self.assertEqual(len(list(directory.glob("*.wav"))), 2)
+        for name, expected in before.items():
+            files = list(directory.glob(f"*-{name}.wav"))
+            self.assertEqual(len(files), 1)
+            actual, rate = sf.read(files[0], dtype="float32")
+            self.assertEqual(rate, preview.RATE)
+            np.testing.assert_allclose(actual, expected, atol=1 / 32768, rtol=0)
+            np.testing.assert_array_equal(self.worker.samples[name], expected)
+            self.assertGreater(rms(preview.prepare_playback(expected)), rms(actual) * 2)
+
+    def test_record_play_and_rerecord_create_no_files_by_default(self):
+        @contextmanager
+        def playback(device, fill):
+            target = np.empty(preview.RATE + 32, dtype=np.float32)
+            fill(target, False)
+            yield SimpleNamespace(active=True, latency=0)
+
+        self.worker.audio.playback = playback
+        with mock.patch.object(preview, "record", return_value=tone(.01)), \
+                mock.patch.object(preview, "convert", return_value=tone(.02)):
+            self.record()
+            self.assertEqual(list(self.root.iterdir()), [])
+            for kind in ("original", "converted"):
+                self.worker.dispatch("play", {"kind": kind, "output": 2})
+                self.worker.job.join(3)
+                self.assertFalse(self.worker.job.is_alive())
+                self.assertEqual(list(self.root.iterdir()), [])
+            self.record()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_save_requires_idle_worker_and_existing_samples(self):
+        self.worker.job = SimpleNamespace(is_alive=lambda: True)
+        with self.assertRaisesRegex(RuntimeError, "请先停止"):
             self.worker.dispatch("save", {})
-        self.assertFalse(hasattr(preview, "save"))
+        self.worker.job = None
+        self.worker.samples.clear()
+        with self.assertRaisesRegex(ValueError, "请先录制"):
+            self.worker.dispatch("save", {})
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_worker_shutdown_releases_samples(self):
         self.worker.disconnected.set()

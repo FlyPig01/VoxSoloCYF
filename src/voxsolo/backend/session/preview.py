@@ -1,6 +1,8 @@
 """Capture a short comparison and play only to a physical listening device."""
 
+from datetime import datetime
 import logging
+from pathlib import Path
 
 import numpy as np
 
@@ -102,3 +104,14 @@ def play(audio, device, samples, cancelled):
             if not stream.active:
                 raise RuntimeError("试听设备已断开")
         cancelled.wait(max(0.1, float(stream.latency)))
+
+
+def save(directory: Path, samples):
+    """Save the captured/converted PCM only after an explicit user command."""
+    import soundfile as sf
+
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    for name, waveform in samples.items():
+        sf.write(directory / f"{stamp}-{name}.wav", waveform, RATE, subtype="PCM_16")
+    return str(directory)

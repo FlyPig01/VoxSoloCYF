@@ -266,6 +266,14 @@ class Worker:
             pitch = self.get_pitch(args)
             if self.session is not None:
                 self.session.pitch = pitch
+        elif operation == "save":
+            from voxsolo.backend.session import preview
+            if self.job is not None and self.job.is_alive():
+                raise RuntimeError("请先停止录音或播放，再保存试听")
+            if not self.samples:
+                raise ValueError("请先录制一段试听")
+            with self.stage("preview_save", "正在保存试听"):
+                return {"path": preview.save(self.root / "data/recordings", self.samples)}
         else:
             raise ValueError(f"未知命令 {operation}")
         return {}

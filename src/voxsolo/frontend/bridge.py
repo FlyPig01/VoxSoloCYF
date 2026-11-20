@@ -376,6 +376,8 @@ class StudioBridge(QObject):
             self._devices_ready = True
             log.info("session=%s Devices ready", self._session_id)
             self.changed.emit()
+        elif operation == "save":
+            self._show_toast("录音已保存到 data/recordings。")
 
     @staticmethod
     def _level(value: object) -> float:
@@ -603,6 +605,11 @@ class StudioBridge(QObject):
             self._show_toast("请先选择耳机输出。")
             return
         self._command("play", {"output": self._output, "kind": kind})
+
+    @Slot()
+    def savePreview(self) -> None:
+        if self._has_preview and self._state == "idle":
+            self._command("save")
 
     @Slot()
     def openDataDirectory(self) -> None:
