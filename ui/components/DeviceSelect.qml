@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import "../theme" as T
@@ -6,7 +8,7 @@ ComboBox {
     id: control
     property var devices: []
     property int selectedId: -1
-    property string placeholder: "选择音频设备"
+    property string placeholder: qsTr("选择音频设备")
     signal deviceSelected(int deviceId)
     model: devices
     textRole: "name"
@@ -29,12 +31,13 @@ ComboBox {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    indicator: Text {
-        x: control.width - 28
-        y: 13
-        text: "⌄"
-        color: T.Theme.secondary
-        font.pixelSize: 15
+    indicator: Glyph {
+        x: control.width - 35
+        y: 12
+        width: 20
+        height: 20
+        name: "chevronDown"
+        stroke: T.Theme.secondary
     }
     background: Rectangle {
         color: control.enabled ? T.Theme.surface : "#F5F7F6"
@@ -43,20 +46,21 @@ ComboBox {
         border.color: control.activeFocus ? T.Theme.accent : T.Theme.strongBorder
     }
     delegate: ItemDelegate {
+        id: deviceDelegate
         required property var modelData
         required property int index
         width: control.width
         height: 42
         highlighted: control.highlightedIndex === index
         contentItem: Text {
-            text: modelData.name
+            text: deviceDelegate.modelData.name
             color: T.Theme.text
             font.family: T.Theme.fontFamily
             font.pixelSize: 12
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
         }
-        background: Rectangle { color: parent.highlighted ? T.Theme.accentTint : T.Theme.surface; radius: 5 }
+        background: Rectangle { color: deviceDelegate.highlighted ? T.Theme.accentTint : T.Theme.surface; radius: 5 }
     }
     popup: Popup {
         y: control.height + 5

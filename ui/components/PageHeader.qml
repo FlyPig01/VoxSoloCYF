@@ -10,13 +10,13 @@ Item {
     implicitHeight: subtitle.length ? 66 : 42
     RowLayout {
         anchors.fill: parent
-        spacing: 16
+        spacing: T.Theme.spaceMedium
         ColumnLayout {
-            spacing: 8
-            Text { text: header.title; color: T.Theme.text; font.family: T.Theme.fontFamily; font.pixelSize: 26; font.weight: Font.DemiBold }
-            Text { visible: header.subtitle.length > 0; text: header.subtitle; color: T.Theme.secondary; font.family: T.Theme.fontFamily; font.pixelSize: 12 }
+            spacing: T.Theme.spaceTight
+            Text { text: header.title; color: T.Theme.text; font.family: T.Theme.fontFamily; font.pixelSize: T.Theme.fontPageTitle; font.weight: Font.DemiBold; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Text { visible: header.subtitle.length > 0; text: header.subtitle; color: T.Theme.secondary; font.family: T.Theme.fontFamily; font.pixelSize: T.Theme.fontBody; wrapMode: Text.Wrap; Layout.fillWidth: true }
         }
         Item { Layout.fillWidth: true }
-        RowLayout { id: actionRow; spacing: 8 }
+        RowLayout { id: actionRow; spacing: T.Theme.spaceTight }
     }
 }

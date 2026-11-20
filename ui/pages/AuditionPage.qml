@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -18,10 +20,10 @@ Item {
         spacing: 18
         PageHeader {
             Layout.fillWidth: true
-            title: "试听"
-            subtitle: "录一小段，再对比原声和变声。"
+            title: qsTr("试听")
+            subtitle: qsTr("录一小段，再对比原声和变声。")
             StudioButton {
-                text: "保存录音"; iconName: "download"
+                text: qsTr("保存录音"); iconName: "download"
                 enabled: page.vm.hasPreview && page.idle && page.vm.connected
                 onClicked: page.vm.savePreview()
             }
@@ -52,23 +54,23 @@ Item {
                 ColumnLayout {
                     spacing: 6
                     Text {
-                        text: page.recording ? "正在录音" : page.vm.state === "loading" ? page.vm.message : "录一句话"
+                        text: page.recording ? qsTr("正在录音") : page.vm.state === "loading" ? page.vm.message : qsTr("录一句话")
                         color: T.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold
                     }
                     Text {
-                        text: page.recording ? "像平时聊天一样自然说话" : "最多 5 秒，录音默认只保留在内存中。"
+                        text: page.recording ? qsTr("像平时聊天一样自然说话") : qsTr("最多 5 秒，录音默认只保留在内存中。")
                         color: T.Theme.secondary; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                     }
                     Text {
                         visible: page.recording
-                        text: Math.max(0, 5 - Math.floor(page.vm.recordProgress * 5)) + " 秒"
+                        text: qsTr("%1 秒").arg(Math.max(0, 5 - Math.floor(page.vm.recordProgress * 5)))
                         color: T.Theme.audioCyan; font.pixelSize: 11; font.weight: Font.DemiBold
                     }
                 }
                 Item { Layout.fillWidth: true }
                 StudioButton {
                     id: recordButton
-                    text: page.recording ? "录音中" : page.vm.hasPreview ? "重新录制" : "开始录音"
+                    text: page.recording ? qsTr("录音中") : page.vm.hasPreview ? qsTr("重新录制") : qsTr("开始录音")
                     iconName: "microphone"
                     tone: "primary"
                     enabled: !page.recording && (page.canRecord || page.vm.previewMode)
@@ -82,8 +84,8 @@ Item {
             spacing: 14
             Repeater {
                 model: [
-                    {name:"原声", kind:"original", note:"麦克风录下的声音", icon:"wave", color:T.Theme.accent},
-                    {name:"变声", kind:"converted", note:"使用当前音色转换", icon:"audio", color:T.Theme.audioCyan}
+                    {name:qsTr("原声"), kind:"original", note:qsTr("麦克风录下的声音"), icon:"wave", color:T.Theme.accent},
+                    {name:qsTr("变声"), kind:"converted", note:qsTr("使用当前音色变声"), icon:"audio", color:T.Theme.audioCyan}
                 ]
                 delegate: Panel {
                     id: comparisonCard
@@ -101,19 +103,19 @@ Item {
                             Layout.fillWidth: true
                             Rectangle {
                                 width: 29; height: 29; radius: 9
-                                color: comparisonCard.playing ? modelData.color : T.Theme.accentTint
-                                Glyph { anchors.centerIn: parent; name: modelData.icon; stroke: comparisonCard.playing ? "#FFFFFF" : modelData.color; width: 17; height: 17 }
+                                color: comparisonCard.playing ? comparisonCard.modelData.color : T.Theme.accentTint
+                                Glyph { anchors.centerIn: parent; name: comparisonCard.modelData.icon; stroke: comparisonCard.playing ? "#FFFFFF" : comparisonCard.modelData.color; width: 17; height: 17 }
                             }
-                            Text { text: modelData.name; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            Text { text: comparisonCard.modelData.name; color: T.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
                             Item { Layout.fillWidth: true }
                             Text {
                                 visible: comparisonCard.playing
-                                text: "播放中"
-                                color: modelData.color; font.pixelSize: 10; font.weight: Font.DemiBold
+                                text: qsTr("播放中")
+                                color: comparisonCard.modelData.color; font.pixelSize: 10; font.weight: Font.DemiBold
                             }
                         }
                         Text {
-                            text: page.vm.hasPreview ? modelData.note : "录制后可播放"
+                            text: page.vm.hasPreview ? comparisonCard.modelData.note : qsTr("录制后可播放")
                             color: T.Theme.secondary; font.pixelSize: 11
                         }
                         Item { Layout.fillHeight: true }
@@ -123,7 +125,7 @@ Item {
                                 visible: comparisonCard.playing
                                 width: 34; height: 34
                                 progress: page.vm.playProgress
-                                activeColor: modelData.color
+                                activeColor: comparisonCard.modelData.color
                                 thickness: 3
                             }
                             Glyph {
@@ -135,11 +137,12 @@ Item {
                             Button {
                                 width: 40; height: 40
                                 hoverEnabled: true
-                                Accessible.name: comparisonCard.playing ? "停止播放" : "播放" + modelData.name
+                                Accessible.name: comparisonCard.playing ? qsTr("停止播放") : qsTr("播放%1").arg(comparisonCard.modelData.name)
+                                id: playButton
                                 ToolTip.visible: hovered || activeFocus
                                 ToolTip.text: Accessible.name
                                 enabled: comparisonCard.playing || page.canPlay
-                                onClicked: page.vm.playPreview(modelData.kind)
+                                onClicked: page.vm.playPreview(comparisonCard.modelData.kind)
                                 contentItem: Item {
                                     Glyph {
                                         anchors.centerIn: parent
@@ -150,7 +153,7 @@ Item {
                                 }
                                 background: Rectangle {
                                     radius: 20
-                                    color: !parent.enabled ? "#EEF1F0" : comparisonCard.playing ? T.Theme.accent : parent.hovered ? T.Theme.accentTint : T.Theme.surface
+                                    color: !playButton.enabled ? "#EEF1F0" : comparisonCard.playing ? T.Theme.accent : playButton.hovered ? T.Theme.accentTint : T.Theme.surface
                                     border.width: comparisonCard.playing ? 0 : 1
                                     border.color: T.Theme.strongBorder
                                     Behavior on color { ColorAnimation { duration: 110 } }
@@ -166,12 +169,12 @@ Item {
             Layout.fillWidth: true
             Glyph { name: "settings"; stroke: T.Theme.muted; width: 15; height: 15 }
             Text {
-                text: "音高 " + (page.vm.pitch > 0 ? "+" : "") + page.vm.pitch + " 半音"
+                text: qsTr("音高 %1%2 半音").arg(page.vm.pitch > 0 ? "+" : "").arg(page.vm.pitch)
                 color: T.Theme.secondary; font.pixelSize: 11
             }
             Item { Layout.fillWidth: true }
             Text {
-                text: "试听文件不会自动保存"
+                text: qsTr("本次录音留在内存。重新录制或关闭软件会清除，点击“保存录音”才会写入文件。")
                 color: T.Theme.muted; font.pixelSize: 11
             }
         }

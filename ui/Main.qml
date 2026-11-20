@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -13,11 +15,12 @@ ApplicationWindow {
     minimumWidth: 1000
     minimumHeight: 700
     visible: true
-    title: "VoxSoloCYF"
+    title: qsTr("VoxSoloCYF")
     color: T.Theme.background
     font.family: T.Theme.fontFamily
     property int page: 0
-    readonly property bool running: studio.state === "running"
+    property var appBridge: studio
+    readonly property bool running: appBridge.state === "running"
 
     Rectangle {
         id: sidebar
@@ -29,13 +32,13 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 20
-            spacing: 6
+            spacing: T.Theme.spaceTight
             RowLayout {
                 Layout.topMargin: 13
                 Layout.bottomMargin: 40
                 spacing: 10
                 Image { source: "assets/app-icon.svg"; Layout.preferredWidth: 30; Layout.preferredHeight: 30; sourceSize.width: 60; sourceSize.height: 60 }
-                Text { text: "VoxSoloCYF"; color: T.Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold }
+                Text { text: qsTr("VoxSoloCYF"); color: T.Theme.text; font.pixelSize: T.Theme.fontSection; font.weight: Font.DemiBold }
             }
             Item {
                 Layout.fillWidth: true
@@ -59,10 +62,10 @@ ApplicationWindow {
                 ColumnLayout {
                     id: navigation
                     anchors.fill: parent
-                    spacing: 6
+                    spacing: T.Theme.spaceTight
 
                     Repeater {
-                        model: ["首页", "音色库", "试听", "音频变声", "训练", "设置"]
+                        model: [qsTr("首页"), qsTr("音色库"), qsTr("试听"), qsTr("音频变声"), qsTr("训练"), qsTr("设置")]
                         delegate: Button {
                             id: navButton
                             required property int index
@@ -128,9 +131,9 @@ ApplicationWindow {
             RowLayout {
                 spacing: 7
                 Rectangle { width: 5; height: 5; radius: 3; color: T.Theme.accent }
-                Text { text: "声音在本机处理"; color: T.Theme.muted; font.pixelSize: 10 }
+                Text { text: qsTr("声音在本机处理"); color: T.Theme.muted; font.pixelSize: T.Theme.fontCaption }
             }
-            Text { visible: studio.previewMode; text: "界面预览"; color: T.Theme.muted; font.pixelSize: 10; Layout.topMargin: 6 }
+            Text { visible: window.appBridge.previewMode; text: qsTr("界面预览"); color: T.Theme.muted; font.pixelSize: T.Theme.fontCaption; Layout.topMargin: T.Theme.spaceTight }
         }
     }
 
@@ -150,30 +153,49 @@ ApplicationWindow {
             currentIndex: window.page
             Layout.fillWidth: true
             Layout.fillHeight: true
-            HomePage { vm: studio; onNavigate: function(destination) { window.page = destination; } }
-            VoicesPage { vm: studio; onNavigate: function(destination) { window.page = destination; } }
-            AuditionPage { vm: studio }
-            ConversionPage { vm: studio }
-            TrainingPage { vm: studio }
-            SettingsPage { vm: studio }
+            HomePage { vm: window.appBridge; onNavigate: function(destination) { window.page = destination; } }
+            VoicesPage { vm: window.appBridge; onNavigate: function(destination) { window.page = destination; } }
+            AuditionPage { vm: window.appBridge }
+            ConversionPage { vm: window.appBridge }
+            TrainingPage { vm: window.appBridge }
+            SettingsPage { vm: window.appBridge }
+        }
+        Rectangle {
+            visible: window.appBridge.toast.length > 0
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: Math.min(toastContent.implicitWidth + 32, window.width - 90)
+            Layout.maximumWidth: window.width - 90
+            implicitHeight: Math.max(50, toastContent.implicitHeight + 20)
+            color: "#2F4C41"
+            radius: T.Theme.radiusSmall
+
+            RowLayout {
+                id: toastContent
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: window.width - 180
+                    text: window.appBridge.toast
+                    wrapMode: Text.Wrap
+                    color: "#FFFFFF"
+                    font.pixelSize: T.Theme.fontBody
+                }
+                StudioButton {
+                    visible: window.appBridge.toastAction === "openRecordings"
+                    text: qsTr("打开文件夹")
+                    compact: true
+                    onClicked: window.appBridge.openRecordingsDirectory()
+                }
+            }
         }
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Rectangle { width: 5; height: 5; radius: 3; color: studio.state === "error" ? T.Theme.danger : window.running ? T.Theme.accent : T.Theme.muted }
-            Text { text: studio.message; color: studio.state === "error" ? T.Theme.danger : T.Theme.secondary; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
-            Text { text: window.running ? "麦克风已开启" : ""; color: T.Theme.accent; font.pixelSize: 10 }
+            Rectangle { width: 5; height: 5; radius: 3; color: window.appBridge.state === "error" ? T.Theme.danger : window.running ? T.Theme.accent : T.Theme.muted }
+            Text { text: window.appBridge.message; color: window.appBridge.state === "error" ? T.Theme.danger : T.Theme.secondary; font.pixelSize: T.Theme.fontCaption; Layout.fillWidth: true; elide: Text.ElideRight }
+            Text { text: window.running ? qsTr("麦克风已开启") : ""; color: T.Theme.accent; font.pixelSize: T.Theme.fontCaption }
         }
-    }
-
-    Rectangle {
-        visible: studio.toast.length > 0
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 25
-        width: Math.min(toastText.implicitWidth + 36, window.width - 90)
-        height: toastText.implicitHeight + 26
-        color: "#2F4C41"; radius: 9; z: 100
-        Text { id: toastText; anchors.centerIn: parent; width: Math.min(implicitWidth, window.width - 130); text: studio.toast; wrapMode: Text.Wrap; color: "#FFFFFF"; font.pixelSize: 12 }
     }
 }

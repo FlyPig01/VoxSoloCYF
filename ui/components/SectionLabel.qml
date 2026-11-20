@@ -4,5 +4,5 @@ import "../theme" as T
 Text {
     color: T.Theme.secondary
     font.family: T.Theme.fontFamily
-    font.pixelSize: 12
+    font.pixelSize: T.Theme.fontBody
 }

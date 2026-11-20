@@ -21,6 +21,15 @@ QtObject {
     readonly property color warning: "#927241"
     readonly property color warningTint: "#FAF5E9"
     readonly property string fontFamily: "Microsoft YaHei UI"
-    readonly property int radius: 12
-    readonly property int bodySize: 13
+    readonly property int radiusSmall: 8
+    readonly property int radiusMedium: 12
+    readonly property int fontCaption: 10
+    readonly property int fontLabel: 11
+    readonly property int fontBody: 13
+    readonly property int fontSection: 15
+    readonly property int fontPageTitle: 26
+    readonly property int spaceTight: 6
+    readonly property int spaceSmall: 10
+    readonly property int spaceMedium: 16
+    readonly property int spaceLarge: 24
 }

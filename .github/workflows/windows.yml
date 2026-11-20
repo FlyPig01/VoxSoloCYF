@@ -1,0 +1,47 @@
+name: Windows checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONPATH: src
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: locks/ci-win-x64-py312.txt
+
+      - name: Install CI dependencies
+        run: python -m pip install -r locks/ci-win-x64-py312.txt
+
+      - name: Run unit tests
+        run: python -B -m unittest discover -s tests -v
+
+      - name: Run release transaction tests
+        run: python -B packaging/test_release_bundle.py
+
+      - name: Run Python lint checks
+        run: ruff check src tests packaging
+
+      - name: Check QML warnings against the reviewed baseline
+        run: python -B tools/check_qml_lint.py --baseline ui/qmllint-baseline.json --report .work/qmllint-report.json
+
+      - name: Load QML preview
+        run: python -B -m voxsolo.frontend.main --smoke-ui --screenshot .work/ci-preview.png
+
+      - name: Check patch whitespace
+        shell: bash
+        run: git diff --check

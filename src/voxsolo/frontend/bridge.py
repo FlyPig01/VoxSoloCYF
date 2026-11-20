@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 from collections import deque
+from enum import StrEnum
 import json
 import logging
 import math
@@ -19,11 +20,52 @@ from PySide6.QtCore import QObject, Property, QProcess, QProcessEnvironment, QTi
 from PySide6.QtGui import QDesktopServices
 from voxsolo.shared.protocol import VERSION
 from voxsolo.shared.release import PRODUCT_VERSION, runtime_identity
+from voxsolo.shared.runtime_env import PYTHON_UTF8_ENV
 
 from .transport import WorkerTransport
+from .strings import tr, user_message
+from .settings_store import SettingsStore
 from .windows import WorkerJob
 
 log = logging.getLogger("voxsolo.frontend")
+
+
+class UiState(StrEnum):
+    IDLE = "idle"
+    LOADING = "loading"
+    PREPARING = "preparing"
+    RUNNING = "running"
+    CANCELLING = "cancelling"
+    STOPPING = "stopping"
+    RECORDING = "recording"
+    PLAYING = "playing"
+    ERROR = "error"
+
+
+class UiStateMachine:
+    transitions = {
+        UiState.IDLE: {UiState.IDLE, UiState.LOADING, UiState.PREPARING, UiState.RECORDING, UiState.PLAYING, UiState.ERROR},
+        UiState.LOADING: {UiState.LOADING, UiState.IDLE, UiState.PREPARING, UiState.RECORDING, UiState.CANCELLING,
+                          UiState.STOPPING, UiState.ERROR},
+        UiState.PREPARING: {UiState.PREPARING, UiState.RUNNING, UiState.CANCELLING, UiState.STOPPING,
+                            UiState.IDLE, UiState.ERROR},
+        UiState.RUNNING: {UiState.RUNNING, UiState.STOPPING, UiState.IDLE, UiState.ERROR, UiState.PREPARING},
+        UiState.CANCELLING: {UiState.CANCELLING, UiState.IDLE, UiState.ERROR},
+        UiState.STOPPING: {UiState.STOPPING, UiState.IDLE, UiState.ERROR},
+        UiState.RECORDING: {UiState.RECORDING, UiState.LOADING, UiState.STOPPING, UiState.IDLE, UiState.ERROR},
+        UiState.PLAYING: {UiState.PLAYING, UiState.STOPPING, UiState.IDLE, UiState.ERROR},
+        UiState.ERROR: {UiState.ERROR, UiState.IDLE, UiState.LOADING, UiState.PREPARING},
+    }
+
+    def __init__(self, initial: UiState) -> None:
+        self.state = initial
+
+    def transition(self, target: UiState | str) -> UiState:
+        next_state = UiState(target)
+        if next_state not in self.transitions[self.state]:
+            raise ValueError(f"Invalid UI state transition {self.state.value} -> {next_state.value}")
+        self.state = next_state
+        return next_state
 
 
 class StudioBridge(QObject):
@@ -36,8 +78,8 @@ class StudioBridge(QObject):
         self.root = root
         self.inherited_temp = {}
         self.preview = preview
-        self._settings_path = root / "data" / "settings.json"
-        self._settings = self._read_settings()
+        self._settings_store = SettingsStore(root / "data" / "settings.json")
+        self._settings = self._settings_store.read()
         self._inputs: list[dict] = []
         self._outputs: list[dict] = []
         self._cable: int | None = None
@@ -52,8 +94,8 @@ class StudioBridge(QObject):
         if self._mode not in ("headphones", "cable"):
             self._mode = "headphones"
         self._monitor = bool(self._settings.get("monitor", False))
-        self._state = "idle" if preview else "loading"
-        self._message = "就绪" if preview else "正在连接声音引擎…"
+        self._state_machine = UiStateMachine(UiState.IDLE if preview else UiState.LOADING)
+        self._message = tr("就绪") if preview else tr("正在连接声音引擎…")
         self._busy_operation = ""
         self._connected = False
         self._wire_connected = False
@@ -79,6 +121,7 @@ class StudioBridge(QObject):
         self._preview_phase = 0.0
         self._stats: dict = {}
         self._toast = ""
+        self._toast_action = ""
         self._next_id = 0
         self._pending: dict[int, tuple[str, float]] = {}
         self._closing = False
@@ -115,13 +158,6 @@ class StudioBridge(QObject):
         value = self._settings.get(key)
         return value if type(value) is int else default
 
-    def _read_settings(self) -> dict:
-        try:
-            data = json.loads(self._settings_path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
-
     def _persist(self) -> None:
         if self.preview or not self._devices_ready:
             return
@@ -131,10 +167,7 @@ class StudioBridge(QObject):
                     "pitch": self._pitch, "block_ms": self._block,
                     "mode": self._mode, "monitor": self._monitor}
         try:
-            self._settings_path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = self._settings_path.with_suffix(f".{os.getpid()}.part")
-            temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            os.replace(temporary, self._settings_path)
+            self._settings_store.write(settings)
             self._settings = settings
         except OSError as error:
             self._show_toast(f"设置未能保存：{error}")
@@ -143,13 +176,32 @@ class StudioBridge(QObject):
     def _device_name(devices: list[dict], selected: int) -> str:
         return next((str(d["name"]) for d in devices if d["id"] == selected), "")
 
-    def _show_toast(self, text: str) -> None:
-        self._toast = text
+    @property
+    def _state(self) -> UiState:
+        return self._state_machine.state
+
+    @_state.setter
+    def _state(self, value: UiState | str) -> None:
+        self._state_machine.transition(value)
+
+    def _show_toast(self, text: str, action: str = "") -> None:
+        self._toast = user_message(text)
+        self._toast_action = action
         self.changed.emit()
         self._toast_timer.start(5500)
 
+    def _set_state(self, state: UiState | str) -> bool:
+        try:
+            self._state = state
+        except ValueError:
+            log.warning("session=%s rejected state transition %s -> %s",
+                        self._session_id, self._state.value, UiState(state).value)
+            return False
+        return True
+
     def _clear_toast(self) -> None:
         self._toast = ""
+        self._toast_action = ""
         self.changed.emit()
 
     @Slot()
@@ -161,7 +213,8 @@ class StudioBridge(QObject):
         except RuntimeError as error:
             self._on_failure(str(error))
             return
-        self._state, self._message = "loading", "正在连接声音引擎…"
+        self._set_state(UiState.LOADING)
+        self._message = tr("正在连接声音引擎…")
         self._devices_ready = False
         self._has_preview = False
         self.changed.emit()
@@ -174,6 +227,8 @@ class StudioBridge(QObject):
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("VOXSOLO_PIPE_KEY", key.hex())
         environment.insert("PYTHONDONTWRITEBYTECODE", "1")
+        for name, value in PYTHON_UTF8_ENV.items():
+            environment.insert(name, value)
         for name, value in self.inherited_temp.items():
             if value:
                 environment.insert(name, value)
@@ -192,7 +247,8 @@ class StudioBridge(QObject):
                 environment.insert("PATH", os.pathsep.join(
                     entry for entry in entries if entry and not self._under(entry, bundle)))
         elif frozen:
-            self._on_failure("未找到 worker/VoxSoloWorker.exe，请使用完整软件目录。")
+            log.error("session=%s required worker executable is missing", self._session_id)
+            self._on_failure("声音引擎文件不完整。请修复或重新安装软件。")
             self._process = None
             return
         else:
@@ -207,7 +263,7 @@ class StudioBridge(QObject):
         process.setProcessEnvironment(environment)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         process.readyReadStandardOutput.connect(self._read_worker_log)
-        process.errorOccurred.connect(lambda error: self._on_failure(f"声音引擎启动失败：{process.errorString()}"))
+        process.errorOccurred.connect(lambda error: self._on_process_error(process, error))
         process.finished.connect(self._on_worker_finished)
         process.started.connect(self._attach_job)
         self._transport = WorkerTransport(self)
@@ -251,7 +307,17 @@ class StudioBridge(QObject):
 
     def _read_worker_log(self) -> None:
         if self._process is not None:
-            self._log_tail = (self._log_tail + bytes(self._process.readAllStandardOutput()).decode("utf-8", errors="replace"))[-16000:]
+            payload = bytes(self._process.readAllStandardOutput())
+            try:
+                decoded = payload.decode("utf-8", errors="strict")
+            except UnicodeDecodeError:
+                log.exception("session=%s worker output violated the UTF-8 contract", self._session_id)
+                decoded = payload.decode("utf-8", errors="backslashreplace")
+            self._log_tail = (self._log_tail + decoded)[-16000:]
+
+    def _on_process_error(self, process: QProcess, error: QProcess.ProcessError) -> None:
+        log.error("session=%s worker process error=%s detail=%s", self._session_id, error, process.errorString())
+        self._on_failure("声音引擎无法启动。请重试；若问题仍在，请导出诊断报告。")
 
     def _on_worker_finished(self, exit_code: int, _status: QProcess.ExitStatus) -> None:
         process = self._process
@@ -265,8 +331,10 @@ class StudioBridge(QObject):
         if not self._closing:
             tail = self._log_tail.strip().splitlines()
             detail = tail[-1] if tail else f"退出码 {exit_code}"
+            log.error("session=%s worker exited code=%s status=%s detail=%s",
+                      self._session_id, exit_code, _status, detail)
             if self._state != "error" or self._wire_connected:
-                self._on_failure(f"声音引擎已退出：{detail}")
+                self._on_failure("声音引擎意外停止。请重新连接；若问题仍在，请导出诊断报告。")
             self.changed.emit()
 
     @Slot()
@@ -290,7 +358,8 @@ class StudioBridge(QObject):
         self._pending.clear()
         self._retry_after = monotonic() + 1.0
         log.warning("session=%s %s", self._session_id, message)
-        self._state, self._message = "error", message
+        self._set_state(UiState.ERROR)
+        self._message = user_message(message)
         self._input_level = self._output_level = 0.0
         self.changed.emit()
         self.levelsChanged.emit()
@@ -336,8 +405,13 @@ class StudioBridge(QObject):
             event = message["event"]
             if event == "status":
                 previous_state = self._state
-                self._state = data.get("state", self._state)
-                self._message = data.get("message", self._message)
+                try:
+                    if not self._set_state(data.get("state", self._state.value)):
+                        return
+                except ValueError:
+                    log.warning("session=%s worker sent unknown state %r", self._session_id, data.get("state"))
+                    return
+                self._message = user_message(data.get("message", self._message))
                 self._busy_operation = data.get("operation", self._busy_operation)
                 self._has_preview = bool(data.get("has_preview", self._has_preview))
                 self._preview_duration = max(0.0, float(data.get("preview_duration", self._preview_duration)))
@@ -383,10 +457,11 @@ class StudioBridge(QObject):
                     log.info("session=%s stage=%s elapsed_ms=%s", self._session_id,
                              data.get("stage"), data.get("elapsed_ms"))
                 if data.get("status") == "running" and data.get("message"):
-                    self._message = data["message"]
+                    self._message = user_message(data["message"])
                     self.changed.emit()
             elif event == "error":
-                self._state, self._message = "error", str(data.get("message", "声音处理失败。"))
+                self._set_state(UiState.ERROR)
+                self._message = user_message(data.get("message", "声音处理失败。"))
                 self._busy_operation = ""
                 self._record_timer.stop()
                 self._play_timer.stop()
@@ -396,7 +471,7 @@ class StudioBridge(QObject):
         if not operation:
             return
         if not message.get("ok", False):
-            error = str(message.get("error", "操作未能完成。"))
+            error = user_message(message.get("error", "操作未能完成。"))
             if operation in ("hello", "list_devices"):
                 self._on_failure(error)
             else:
@@ -406,7 +481,7 @@ class StudioBridge(QObject):
         if operation == "hello":
             if (result.get("build_id") != self._identity["build_id"] or result.get("protocol_version") != VERSION
                     or result.get("product_version") != self._identity["product_version"]):
-                self._on_failure("前端和声音引擎版本不匹配，请恢复整套 VoxSoloCYF 程序。")
+                self._on_failure("软件组件版本不一致。请修复或重新安装软件。")
                 return
             supported = result.get("supported_block_ms", [])
             if not supported or any(type(value) is not int or value <= 0 for value in supported):
@@ -430,13 +505,13 @@ class StudioBridge(QObject):
             self._inputs = [d for d in result.get("inputs", []) if not d["name"].upper().startswith("CABLE")]
             self._outputs = [d for d in result.get("outputs", []) if not d["name"].upper().startswith("CABLE")]
             self._cable = result.get("cable")
-            self._input = self._restore_device(self._inputs, input_name)
-            self._output = self._restore_device(self._outputs, output_name)
+            self._input = SettingsStore.restore_device(self._inputs, input_name)
+            self._output = SettingsStore.restore_device(self._outputs, output_name)
             self._devices_ready = True
             log.info("session=%s Devices ready", self._session_id)
             self.changed.emit()
         elif operation == "save":
-            self._show_toast("录音已保存到 data/recordings。")
+            self._show_toast("原声和变声录音已保存。", action="openRecordings")
 
     @staticmethod
     def _level(value: object) -> float:
@@ -511,17 +586,6 @@ class StudioBridge(QObject):
         self.changed.emit()
 
 
-    @staticmethod
-    def _restore_device(devices: list[dict], name: str | None) -> int:
-        if name:
-            matches = [d["id"] for d in devices if d["name"] == name]
-        elif len(devices) == 1:
-            matches = [devices[0]["id"]]
-        else:
-            matches = [d["id"] for d in devices if "耳机" in d["name"] or "AULA-G7" in d["name"]
-                       or any(word in d["name"].lower() for word in ("headset", "headphones"))]
-        return matches[0] if len(matches) == 1 else -1
-
     @Property("QVariantList", notify=changed)
     def inputs(self) -> list[dict]: return self._inputs
 
@@ -550,7 +614,7 @@ class StudioBridge(QObject):
     def monitoring(self) -> bool: return self._monitor
 
     @Property(str, notify=changed)
-    def state(self) -> str: return self._state
+    def state(self) -> str: return self._state.value
 
     @Property(str, notify=changed)
     def busyOperation(self) -> str: return self._busy_operation
@@ -560,6 +624,9 @@ class StudioBridge(QObject):
 
     @Property(str, notify=changed)
     def toast(self) -> str: return self._toast
+
+    @Property(str, notify=changed)
+    def toastAction(self) -> str: return self._toast_action
 
     @Property(bool, notify=changed)
     def connected(self) -> bool: return self._connected
@@ -651,11 +718,11 @@ class StudioBridge(QObject):
             directory.mkdir(parents=True, exist_ok=True)
             report = directory / f"diagnostics-{uuid.uuid4().hex[:8]}.json"
             report.write_text(json.dumps({"session": self._session_id, "release": self._identity,
-                "state": self._state, "status": self._message, "devices": self.deviceStatus,
+                "state": self._state.value, "status": self._message, "devices": self.deviceStatus,
                 "stats": self._stats, "timeline": list(self._timeline), "logs": {
                     "frontend": self._session_log("frontend.log"), "worker": self._session_log("worker.log"),
                     "worker_stdout": self._log_tail}}, ensure_ascii=False, indent=2), encoding="utf-8")
-            self._show_toast("诊断已保存到 data/reports。")
+            self._show_toast("诊断报告已保存。")
         except OSError as error:
             self._show_toast(str(error))
 
@@ -839,6 +906,10 @@ class StudioBridge(QObject):
     @Slot()
     def openDataDirectory(self) -> None:
         self._open_directory(self.root / "data")
+
+    @Slot()
+    def openRecordingsDirectory(self) -> None:
+        self._open_directory(self.root / "data" / "recordings")
 
     def _open_directory(self, directory):
         try:

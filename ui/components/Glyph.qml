@@ -79,6 +79,9 @@ Canvas {
             context.moveTo(5, 8); context.lineTo(10, 13); context.lineTo(15, 8);
         } else if (name === "chevronUp") {
             context.moveTo(5, 12); context.lineTo(10, 7); context.lineTo(15, 12);
+        } else if (name === "info") {
+            context.arc(10, 10, 7, 0, Math.PI * 2);
+            context.moveTo(10, 9); context.lineTo(10, 15); context.moveTo(10, 6); context.lineTo(10, 6.2);
         } else {
             context.moveTo(4, 12); context.lineTo(4, 8); context.moveTo(8, 16); context.lineTo(8, 4);
             context.moveTo(12, 13); context.lineTo(12, 7); context.moveTo(16, 11); context.lineTo(16, 9);

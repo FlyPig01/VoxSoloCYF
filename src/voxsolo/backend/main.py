@@ -4,25 +4,57 @@ import argparse
 from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from enum import StrEnum
 import json
 import logging
 from multiprocessing import AuthenticationError
 import os
 from pathlib import Path
 import sys
-from threading import Event, Thread
+from threading import Event, RLock, Thread
 from time import monotonic
 import uuid
 
 from voxsolo.backend.control import Outbox
 from voxsolo.shared.paths import model_files
 from voxsolo.shared.protocol import receive_message
+from voxsolo.shared.errors import user_error_message
+from voxsolo.shared.runtime_env import PYTHON_UTF8_ENV
 
 log = logging.getLogger("voxsolo.worker")
 BLOCK_LENGTHS = (160, 200, 250)
 CAPABILITIES = {"home": True, "voices": True, "preview": True, "diagnostics": True,
                 "voice_preview": True, "import_voice": False, "voice_import": False,
                 "file_conversion": False, "training": False}
+
+
+class WorkerState(StrEnum):
+    IDLE = "idle"
+    LOADING = "loading"
+    PREPARING = "preparing"
+    RUNNING = "running"
+    CANCELLING = "cancelling"
+    STOPPING = "stopping"
+    RECORDING = "recording"
+    PLAYING = "playing"
+    ERROR = "error"
+
+
+_WORKER_TRANSITIONS = {
+    WorkerState.IDLE: {WorkerState.IDLE, WorkerState.LOADING, WorkerState.PREPARING,
+                       WorkerState.RECORDING, WorkerState.PLAYING, WorkerState.ERROR},
+    WorkerState.LOADING: {WorkerState.LOADING, WorkerState.IDLE, WorkerState.RECORDING,
+                          WorkerState.CANCELLING, WorkerState.STOPPING, WorkerState.ERROR},
+    WorkerState.PREPARING: {WorkerState.PREPARING, WorkerState.RUNNING, WorkerState.CANCELLING,
+                            WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
+    WorkerState.RUNNING: {WorkerState.RUNNING, WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
+    WorkerState.CANCELLING: {WorkerState.CANCELLING, WorkerState.IDLE, WorkerState.ERROR},
+    WorkerState.STOPPING: {WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
+    WorkerState.RECORDING: {WorkerState.RECORDING, WorkerState.LOADING, WorkerState.STOPPING,
+                            WorkerState.IDLE, WorkerState.ERROR},
+    WorkerState.PLAYING: {WorkerState.PLAYING, WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
+    WorkerState.ERROR: {WorkerState.ERROR, WorkerState.IDLE, WorkerState.LOADING, WorkerState.PREPARING},
+}
 
 
 class Worker:
@@ -37,7 +69,8 @@ class Worker:
         self.engine_block_ms = None
         self.engine_warmed = False
         self.active_operation = ""
-        self.current_state = "idle"
+        self.current_state = WorkerState.IDLE
+        self.state_lock = RLock()
         self.stop_requested_at = None
         self.hello_complete = False
         self.timeline = deque(maxlen=100)
@@ -60,10 +93,17 @@ class Worker:
         self.send({"event": event, "data": data, "session_id": self.session_id})
 
     def status(self, state, message):
-        self.current_state = state
-        self.emit("status", {"state": state, "message": message, "has_preview": bool(self.samples),
+        next_state = WorkerState(state)
+        with self.state_lock:
+            if next_state not in _WORKER_TRANSITIONS[self.current_state]:
+                log.warning("session=%s rejected state transition %s -> %s", self.session_id,
+                            self.current_state.value, next_state.value)
+                return False
+            self.current_state = next_state
+        self.emit("status", {"state": next_state.value, "message": message, "has_preview": bool(self.samples),
                               "operation": self.active_operation,
                               "preview_duration": len(self.samples.get("original", ())) / 48000})
+        return True
 
     @contextmanager
     def stage(self, name, message, *, timeout=None):
@@ -231,7 +271,7 @@ class Worker:
                     action(args)
             except Exception as error:
                 log.exception("Audio task failed session=%s", self.session_id)
-                message = str(error)
+                message = user_error_message(error)
                 if type(error).__module__.startswith("sounddevice"):
                     message = "无法启动所选音频设备，请检查设备连接、采样率和独占占用；详细信息已写入日志"
                 self.emit("error", {"message": message, "stage": self.timeline[-1]["stage"] if self.timeline else "audio"})
@@ -331,7 +371,7 @@ class Worker:
                     self.send({"id": request_id, "ok": True, "result": result})
                 except (KeyError, TypeError, ValueError, RuntimeError, OSError) as error:
                     log.warning("Command rejected session=%s op=%r error=%s", self.session_id, operation, error)
-                    self.send({"id": request_id, "ok": False, "error": str(error)})
+                    self.send({"id": request_id, "ok": False, "error": user_error_message(error)})
                 if operation == "shutdown":
                     break
         except (OSError, EOFError, ValueError, UnicodeError):
@@ -378,6 +418,7 @@ def main():
         os.environ[name] = str(target)
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ.update(PYTHON_UTF8_ENV)
     os.environ.setdefault("RVC_CUDA_GRAPH", "0")
     os.environ.setdefault("OMP_NUM_THREADS", "4")
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")

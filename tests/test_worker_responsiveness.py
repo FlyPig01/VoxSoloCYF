@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from voxsolo.backend.main import Worker
+from voxsolo.backend.main import Worker, WorkerState
 
 
 class WorkerResponsivenessTests(unittest.TestCase):
@@ -72,6 +72,16 @@ class WorkerResponsivenessTests(unittest.TestCase):
         self.worker.cancelled.clear()
         self.worker.dispatch("stop", {})
         self.assertEqual(self.events[-1][1]["state"], "stopping")
+
+    def test_state_rejects_skipping_preparation_and_keeps_wire_value_as_string(self):
+        self.assertFalse(self.worker.status("running", "实时转换中"))
+        self.assertIs(self.worker.current_state, WorkerState.IDLE)
+        self.assertEqual(self.events, [])
+
+        self.assertTrue(self.worker.status("preparing", "正在准备音色"))
+        self.assertIs(self.worker.current_state, WorkerState.PREPARING)
+        self.assertEqual(self.events[-1][1]["state"], "preparing")
+        self.assertIsInstance(self.events[-1][1]["state"], str)
 
 
 if __name__ == "__main__":

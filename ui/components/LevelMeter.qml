@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import "../theme" as T
@@ -18,6 +20,7 @@ Item {
             Repeater {
                 model: 32
                 Rectangle {
+                    required property int index
                     width: Math.max(2, (parent.width - 31 * 3) / 32)
                     height: 8
                     radius: 2

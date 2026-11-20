@@ -13,7 +13,7 @@ Button {
     implicitWidth: Math.max(90, label.implicitWidth + 34 + (iconName.length ? 22 : 0))
     hoverEnabled: true
     font.family: T.Theme.fontFamily
-    font.pixelSize: 13
+    font.pixelSize: T.Theme.fontBody
     font.weight: Font.DemiBold
     contentItem: Item {
         Row {
@@ -53,7 +53,7 @@ Button {
         Rectangle {
             id: face
             anchors.fill: parent
-            radius: 8
+            radius: T.Theme.radiusSmall
             color: !control.enabled ? "#EEF1F0" : control.tone === "primary" ? T.Theme.accent : control.tone === "danger" ? T.Theme.dangerTint : control.tone === "subtle" ? T.Theme.accentTint : T.Theme.surface
             opacity: control.tone === "subtle" && control.enabled && !control.lifted && !control.down ? 0 : 1
             border.width: control.visualFocus ? 2 : control.tone === "primary" || control.tone === "subtle" ? 0 : 1

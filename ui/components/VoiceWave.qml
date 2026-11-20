@@ -3,15 +3,15 @@ import "../theme" as T
 
 Canvas {
     id: wave
-    property string state: "idle"
+    property string waveState: "idle"
     property real level: 0
     property bool hovered: false
     property bool pressed: false
     property bool motionEnabled: visible
     property real phase: 0.7
-    readonly property bool active: state === "running"
-    readonly property bool starting: state === "preparing"
-    readonly property bool stopping: state === "cancelling" || state === "stopping"
+    readonly property bool active: waveState === "running"
+    readonly property bool starting: waveState === "preparing"
+    readonly property bool stopping: waveState === "cancelling" || waveState === "stopping"
     property real envelope: active ? Math.min(1, Math.sqrt(Math.max(0, level) * 2.6)) : 0
     property real open: pressed ? 0.35 : hovered ? 1 : 0
     property real energy: starting ? 1 : active ? 0.45 : 0
@@ -28,7 +28,7 @@ Canvas {
     onOpenChanged: if (visible) requestPaint()
     onEnergyChanged: if (visible) requestPaint()
     onCompressionChanged: if (visible) requestPaint()
-    onStateChanged: if (visible) requestPaint()
+    onWaveStateChanged: if (visible) requestPaint()
     onVisibleChanged: if (visible) requestPaint()
 
     Timer {

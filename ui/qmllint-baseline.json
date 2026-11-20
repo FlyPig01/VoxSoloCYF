@@ -1,0 +1,30 @@
+{
+  "pyside_version": "6.11.1",
+  "findings": {
+    "ui/Main.qml": {
+      "Quick.layout-positioning": 6,
+      "unqualified": 1
+    },
+    "ui/components/EmptyState.qml": {
+      "Quick.layout-positioning": 2
+    },
+    "ui/pages/AuditionPage.qml": {
+      "Quick.layout-positioning": 12
+    },
+    "ui/pages/ConversionPage.qml": {
+      "Quick.layout-positioning": 4
+    },
+    "ui/pages/HomePage.qml": {
+      "Quick.layout-positioning": 10
+    },
+    "ui/pages/SettingsPage.qml": {
+      "Quick.layout-positioning": 10
+    },
+    "ui/pages/TrainingPage.qml": {
+      "Quick.layout-positioning": 6
+    },
+    "ui/pages/VoicesPage.qml": {
+      "Quick.layout-positioning": 4
+    }
+  }
+}

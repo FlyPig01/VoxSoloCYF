@@ -20,13 +20,13 @@ Item {
     readonly property string voice: vm.voiceName !== undefined ? vm.voiceName : "p231 · 女声"
 
     function actionName() {
-        if (running) return "停止变声";
-        if (preparing) return "取消启动";
-        if (transitioning) return vm.state === "cancelling" ? "正在取消启动" : "正在停止";
-        if (needsDevices) return "设置设备";
-        if (vm.state === "loading") return "正在连接声音引擎";
-        if (vm.state === "error" && !vm.connected) return "重新连接";
-        return "开始变声";
+        if (running) return qsTr("停止变声");
+        if (preparing) return qsTr("取消启动");
+        if (transitioning) return vm.state === "cancelling" ? qsTr("正在取消启动") : qsTr("正在停止");
+        if (needsDevices) return qsTr("设置设备");
+        if (vm.state === "loading") return qsTr("正在连接声音引擎");
+        if (vm.state === "error" && !vm.connected) return qsTr("重新连接");
+        return qsTr("开始变声");
     }
 
     function actionIcon() {
@@ -48,13 +48,13 @@ Item {
         anchors.fill: parent
         spacing: 15
 
-        PageHeader { Layout.fillWidth: true; title: "首页" }
+        PageHeader { Layout.fillWidth: true; title: qsTr("首页") }
 
         StatusNotice {
             Layout.fillWidth: true
             text: page.vm.state === "error" ? page.vm.message : ""
             tone: "error"
-            actionText: !page.vm.connected ? "重新连接" : "检查设置"
+            actionText: !page.vm.connected ? qsTr("重新连接") : qsTr("检查设置")
             onActivated: {
                 if (!page.vm.connected && page.vm.retry !== undefined) page.vm.retry();
                 else page.navigate(5);
@@ -80,12 +80,12 @@ Item {
                 }
                 ColumnLayout {
                     spacing: 2
-                    Text { text: "当前音色"; color: T.Theme.secondary; font.pixelSize: 11 }
-                    Text { text: page.voice; color: T.Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold }
+                        Text { text: qsTr("当前音色"); color: T.Theme.secondary; font.pixelSize: T.Theme.fontLabel }
+                    Text { text: page.voice; color: T.Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: 280 }
                 }
                 Item { Layout.fillWidth: true }
                 StudioButton {
-                    text: "音色库"; iconName: "arrowRight"; tone: "subtle"
+                    text: qsTr("音色库"); iconName: "arrowRight"; tone: "subtle"
                     onClicked: page.navigate(1)
                 }
             }
@@ -102,12 +102,12 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         Glyph { name: "wave"; stroke: T.Theme.accentBright; width: 16; height: 16 }
-                        Text { text: "变声输出"; color: "#C7E6D9"; font.pixelSize: 11 }
+                        Text { text: qsTr("变声输出"); color: "#C7E6D9"; font.pixelSize: T.Theme.fontLabel }
                         Item { Layout.fillWidth: true }
                         Rectangle { width: 6; height: 6; radius: 3; color: page.running ? T.Theme.accentBright : "#719285" }
                         Text {
-                            text: page.running ? "实时转换中" : page.preparing || page.transitioning ? page.vm.message : "待机"
-                            color: "#C7E6D9"; font.pixelSize: 10
+                            text: page.running ? qsTr("实时变声中") : page.preparing || page.transitioning ? page.vm.message : qsTr("待机")
+                            color: "#C7E6D9"; font.pixelSize: T.Theme.fontCaption
                         }
                     }
                     Item {
@@ -118,7 +118,7 @@ Item {
                             anchors.centerIn: parent
                             width: 188
                             height: 188
-                            state: page.vm.state
+                            waveState: page.vm.state
                             level: page.vm.outputLevel
                             hovered: actionButton.enabled && (actionButton.hovered || actionButton.visualFocus)
                             pressed: actionButton.down
@@ -204,12 +204,12 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 16
                     spacing: 10
-                    Text { text: "输出"; color: T.Theme.secondary; font.pixelSize: 11 }
+                    Text { text: qsTr("输出"); color: T.Theme.secondary; font.pixelSize: T.Theme.fontLabel }
                     SegmentedChoice {
                         objectName: "outputChoice"
                         Layout.fillWidth: true
-                        options: [{key:"headphones",label:"仅耳机",icon:"headphones"},
-                                  {key:"cable",label:"虚拟麦克风",icon:"microphone"}]
+                        options: [{key:"headphones",label:qsTr("仅耳机"),icon:"headphones"},
+                                  {key:"cable",label:qsTr("虚拟麦克风"),icon:"microphone"}]
                         selectedKey: page.vm.mode
                         enabled: ["idle", "error"].indexOf(page.vm.state) >= 0
                         onSelected: function(key) { page.vm.setMode(key); }
@@ -218,12 +218,12 @@ Item {
                         visible: page.vm.mode === "cable"
                         Layout.fillWidth: true
                         spacing: 10
-                        Text { text: "耳机监听"; color: T.Theme.secondary; font.pixelSize: 11 }
+                        Text { text: qsTr("耳机监听"); color: T.Theme.secondary; font.pixelSize: T.Theme.fontLabel }
                         SegmentedChoice {
                             objectName: "monitorChoice"
                             Layout.fillWidth: true
-                            options: [{key:"off",label:"不监听",icon:"volumeOff"},
-                                      {key:"on",label:"带监听",icon:"headphones"}]
+                            options: [{key:"off",label:qsTr("不监听"),icon:"volumeOff"},
+                                      {key:"on",label:qsTr("带监听"),icon:"headphones"}]
                             selectedKey: page.vm.monitoring ? "on" : "off"
                             enabled: ["idle", "error"].indexOf(page.vm.state) >= 0
                             onSelected: function(key) { page.vm.setMonitoring(key === "on"); }
@@ -231,10 +231,42 @@ Item {
                     }
                     Text {
                         visible: page.vm.mode === "cable"
-                        text: "游戏麦克风选择 CABLE Output"
+                        text: qsTr("在 VRChat 的麦克风列表选择「CABLE Output（VB-Audio）」。")
                         color: T.Theme.muted
                         font.pixelSize: 10
                         Layout.leftMargin: 1
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+
+            Panel {
+                visible: page.vm.mode === "cable" && page.vm.cableDevice < 0
+                Layout.fillWidth: true
+                implicitHeight: 118
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: T.Theme.spaceMedium
+                    spacing: T.Theme.spaceSmall
+                    Glyph { name: "info"; stroke: T.Theme.warning; width: 20; height: 20 }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: T.Theme.spaceTight
+                        Text { text: qsTr("未检测到 VB-CABLE"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody; font.weight: Font.DemiBold }
+                        Text {
+                            text: qsTr("下载并解压驱动，以管理员身份运行安装程序，完成后重启电脑并刷新设备。安装可能改变 Windows 默认播放设备。")
+                            color: T.Theme.secondary
+                            font.pixelSize: T.Theme.fontLabel
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                    }
+                    StudioButton {
+                        text: qsTr("官方安装说明")
+                        iconName: "arrowRight"
+                        tone: "subtle"
+                        onClicked: Qt.openUrlExternally("https://vb-audio.com/Cable/")
                     }
                 }
             }
@@ -251,14 +283,14 @@ Item {
                 spacing: 10
                 Glyph { name: "microphone"; stroke: T.Theme.accent; width: 17; height: 17 }
                 Text {
-                    text: page.vm.deviceStatus !== undefined ? page.vm.deviceStatus : "麦克风 → 耳机"
+                    text: page.vm.deviceStatus !== undefined ? page.vm.deviceStatus : qsTr("麦克风 → 耳机")
                     color: T.Theme.secondary
                     font.pixelSize: 11
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true
                 }
                 StudioButton {
-                    text: "设备"; iconName: "settings"; compact: true; tone: "subtle"
+                    text: qsTr("设备"); iconName: "settings"; compact: true; tone: "subtle"
                     visible: page.needsDevices
                     onClicked: page.navigate(5)
                 }

@@ -32,10 +32,18 @@ class FrontendActionTests(unittest.TestCase):
         self.assertEqual(self.bridge.state, "cancelling")
 
     def test_stop_updates_state_on_click(self):
+        self.bridge._state = "preparing"
         self.bridge._state = "running"
         self.bridge._busy_operation = "start"
         self.bridge.toggleSession()
         self.assertEqual(self.bridge.state, "stopping")
+
+    def test_save_notification_exposes_recordings_folder_action(self):
+        self.bridge._show_toast("原声和变声录音已保存。", action="openRecordings")
+        self.assertEqual(self.bridge.toastAction, "openRecordings")
+
+        self.bridge._clear_toast()
+        self.assertEqual(self.bridge.toastAction, "")
 
 
 if __name__ == "__main__":

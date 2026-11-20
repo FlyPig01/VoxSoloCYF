@@ -36,7 +36,7 @@ def main() -> int:
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
     from PySide6.QtCore import QTimer, QUrl
-    from PySide6.QtGui import QFont, QIcon
+    from PySide6.QtGui import QFont, QFontDatabase, QIcon
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
@@ -46,7 +46,13 @@ def main() -> int:
     application = QApplication([sys.argv[0]])
     application.setApplicationName("VoxSoloCYF")
     application.setOrganizationName("VoxSoloCYF")
-    application.setFont(QFont("Microsoft YaHei UI", 10))
+    available_fonts = {family.casefold(): family for family in QFontDatabase.families()}
+    font_family = next((available_fonts[name.casefold()] for name in (
+        "Microsoft YaHei UI", "Microsoft YaHei", "DengXian", "SimHei", "SimSun"
+    ) if name.casefold() in available_fonts), QFont().defaultFamily())
+    QFont.insertSubstitution("Microsoft YaHei UI", font_family)
+    QFont.insertSubstitution("Microsoft YaHei", font_family)
+    application.setFont(QFont(font_family, 10))
     icon = QIcon(str(root / "ui" / "assets" / "app-icon.ico"))
     application.setWindowIcon(icon)
     if startup_error:
