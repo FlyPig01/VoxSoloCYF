@@ -8,9 +8,6 @@
     "ui/components/EmptyState.qml": {
       "Quick.layout-positioning": 2
     },
-    "ui/pages/AuditionPage.qml": {
-      "Quick.layout-positioning": 12
-    },
     "ui/pages/ConversionPage.qml": {
       "Quick.layout-positioning": 4
     },

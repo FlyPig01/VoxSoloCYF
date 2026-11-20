@@ -7,7 +7,6 @@ Item {
     id: page
     objectName: "voicesPage"
     required property var vm
-    signal navigate(int destination)
     readonly property bool canImport: vm.capabilities !== undefined && vm.capabilities.voice_import === true
 
     ColumnLayout {
@@ -37,7 +36,6 @@ Item {
                     Text { text: qsTr("模型：Nekochu p231 · Apache-2.0") + "\n" + qsTr("语料：CSTR VCTK 0.92 · CC BY 4.0"); color: T.Theme.muted; font.pixelSize: 10; wrapMode: Text.Wrap; Layout.fillWidth: true }
                 }
                 Item { Layout.fillWidth: true }
-                StudioButton { text: qsTr("试听"); iconName: "headphones"; tone: "subtle"; onClicked: page.navigate(2) }
             }
         }
         Panel {

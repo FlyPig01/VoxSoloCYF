@@ -21,12 +21,9 @@ Canvas {
         } else if (kind === 1) {
             c.moveTo(5,7); c.lineTo(5,13); c.moveTo(10,3); c.lineTo(10,17); c.moveTo(15,6); c.lineTo(15,14);
         } else if (kind === 2) {
-            c.arc(10,10,6,-Math.PI,0); c.moveTo(4,10); c.lineTo(4,15); c.lineTo(7,15); c.lineTo(7,10); c.closePath();
-            c.moveTo(13,10); c.lineTo(13,15); c.lineTo(16,15); c.lineTo(16,10); c.closePath();
-        } else if (kind === 3) {
             c.moveTo(12,3); c.lineTo(5,3); c.lineTo(5,17); c.lineTo(15,17); c.lineTo(15,13);
             c.moveTo(10,10); c.lineTo(17,3); c.moveTo(12,3); c.lineTo(17,3); c.lineTo(17,8);
-        } else if (kind === 4) {
+        } else if (kind === 3) {
             c.rect(3,3,5,5); c.rect(12,3,5,5); c.rect(3,12,5,5); c.rect(12,12,5,5);
         } else {
             c.arc(10,10,3,0,2*Math.PI);

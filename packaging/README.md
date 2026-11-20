@@ -85,9 +85,9 @@ For that optional archive, the ZIP size and checksum are measured separately in
 Unsigned executables are reported as unsigned, rather than represented as
 signed or guaranteed free of antivirus false positives.
 
-Audition audio stays in worker memory until the next recording or exit. The
-explicit save action creates `data/recordings/` on demand. Updates and rollbacks
-carry the existing `data/` directory forward.
+The current product does not create audition recordings. Updates and rollbacks
+still carry the existing `data/` directory forward, including recordings saved
+by older versions.
 
 `build-icon.py` renders the SVG master to the shared multi-resolution ICO.
 Its optional `--preview` contact sheet is excluded from the release.

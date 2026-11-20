@@ -17,7 +17,14 @@ Item {
         vm.inputDevice < 0 || (vm.mode === "headphones" || vm.monitoring) && vm.outputDevice < 0 ||
         vm.mode === "cable" && vm.cableDevice < 0
     readonly property bool transitioning: vm.state === "cancelling" || vm.state === "stopping"
+    readonly property bool routeLocked: ["idle", "error"].indexOf(vm.state) < 0
     readonly property string voice: vm.voiceName !== undefined ? vm.voiceName : "p231 · 女声"
+
+    function routeLockMessage() {
+        if (vm.state === "running") return qsTr("实时变声中，输出方式和耳机监听暂不可切换。停止后可修改。");
+        if (vm.state === "preparing" || vm.state === "loading") return qsTr("正在准备音色，完成或取消后可修改输出方式。");
+        return qsTr("正在结束当前操作，稍后可修改输出方式。");
+    }
 
     function actionName() {
         if (running) return qsTr("停止变声");
@@ -39,7 +46,7 @@ Item {
 
     function activateAction() {
         if (preparing || running) vm.toggleSession();
-        else if (needsDevices) page.navigate(5);
+        else if (needsDevices) page.navigate(4);
         else if (vm.state === "error" && !vm.connected) vm.retry();
         else if (vm.canStart || vm.previewMode) vm.toggleSession();
     }
@@ -57,11 +64,21 @@ Item {
             actionText: !page.vm.connected ? qsTr("重新连接") : qsTr("检查设置")
             onActivated: {
                 if (!page.vm.connected && page.vm.retry !== undefined) page.vm.retry();
-                else page.navigate(5);
+                else page.navigate(4);
             }
         }
 
-        Item { Layout.fillHeight: true; Layout.minimumHeight: 0 }
+        ScrollView {
+            id: homeScroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+            ColumnLayout {
+                width: homeScroll.availableWidth
+                spacing: 14
 
         ColumnLayout {
             id: mainColumn
@@ -199,7 +216,7 @@ Item {
 
             Panel {
                 Layout.fillWidth: true
-                implicitHeight: page.vm.mode === "cable" ? 136 : 90
+                implicitHeight: (page.vm.mode === "cable" ? 136 : 90) + (page.routeLocked ? 24 : 0)
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 16
@@ -211,7 +228,7 @@ Item {
                         options: [{key:"headphones",label:qsTr("仅耳机"),icon:"headphones"},
                                   {key:"cable",label:qsTr("虚拟麦克风"),icon:"microphone"}]
                         selectedKey: page.vm.mode
-                        enabled: ["idle", "error"].indexOf(page.vm.state) >= 0
+                        enabled: !page.routeLocked
                         onSelected: function(key) { page.vm.setMode(key); }
                     }
                     RowLayout {
@@ -225,7 +242,7 @@ Item {
                             options: [{key:"off",label:qsTr("不监听"),icon:"volumeOff"},
                                       {key:"on",label:qsTr("带监听"),icon:"headphones"}]
                             selectedKey: page.vm.monitoring ? "on" : "off"
-                            enabled: ["idle", "error"].indexOf(page.vm.state) >= 0
+                            enabled: !page.routeLocked
                             onSelected: function(key) { page.vm.setMonitoring(key === "on"); }
                         }
                     }
@@ -235,6 +252,14 @@ Item {
                         color: T.Theme.muted
                         font.pixelSize: 10
                         Layout.leftMargin: 1
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                    }
+                    Text {
+                        visible: page.routeLocked
+                        text: page.routeLockMessage()
+                        color: T.Theme.muted
+                        font.pixelSize: T.Theme.fontCaption
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                     }
@@ -271,8 +296,8 @@ Item {
                 }
             }
         }
-
-        Item { Layout.fillHeight: true; Layout.minimumHeight: 0 }
+            }
+        }
 
         Panel {
             Layout.fillWidth: true
@@ -292,7 +317,7 @@ Item {
                 StudioButton {
                     text: qsTr("设备"); iconName: "settings"; compact: true; tone: "subtle"
                     visible: page.needsDevices
-                    onClicked: page.navigate(5)
+                    onClicked: page.navigate(4)
                 }
             }
         }

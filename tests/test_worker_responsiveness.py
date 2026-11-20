@@ -83,6 +83,11 @@ class WorkerResponsivenessTests(unittest.TestCase):
         self.assertEqual(self.events[-1][1]["state"], "preparing")
         self.assertIsInstance(self.events[-1][1]["state"], str)
 
+    def test_removed_audition_commands_are_not_supported(self):
+        for operation in ("record", "play", "save"):
+            with self.subTest(operation=operation), self.assertRaisesRegex(ValueError, "未知命令"):
+                self.worker.dispatch(operation, {})
+
 
 if __name__ == "__main__":
     unittest.main()

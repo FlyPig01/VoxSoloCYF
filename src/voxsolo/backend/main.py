@@ -23,37 +23,28 @@ from voxsolo.shared.runtime_env import PYTHON_UTF8_ENV
 
 log = logging.getLogger("voxsolo.worker")
 BLOCK_LENGTHS = (160, 200, 250)
-CAPABILITIES = {"home": True, "voices": True, "preview": True, "diagnostics": True,
-                "voice_preview": True, "import_voice": False, "voice_import": False,
+CAPABILITIES = {"home": True, "voices": True, "diagnostics": True,
+                "import_voice": False, "voice_import": False,
                 "file_conversion": False, "training": False}
 
 
 class WorkerState(StrEnum):
     IDLE = "idle"
-    LOADING = "loading"
     PREPARING = "preparing"
     RUNNING = "running"
     CANCELLING = "cancelling"
     STOPPING = "stopping"
-    RECORDING = "recording"
-    PLAYING = "playing"
     ERROR = "error"
 
 
 _WORKER_TRANSITIONS = {
-    WorkerState.IDLE: {WorkerState.IDLE, WorkerState.LOADING, WorkerState.PREPARING,
-                       WorkerState.RECORDING, WorkerState.PLAYING, WorkerState.ERROR},
-    WorkerState.LOADING: {WorkerState.LOADING, WorkerState.IDLE, WorkerState.RECORDING,
-                          WorkerState.CANCELLING, WorkerState.STOPPING, WorkerState.ERROR},
+    WorkerState.IDLE: {WorkerState.IDLE, WorkerState.PREPARING, WorkerState.ERROR},
     WorkerState.PREPARING: {WorkerState.PREPARING, WorkerState.RUNNING, WorkerState.CANCELLING,
                             WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
     WorkerState.RUNNING: {WorkerState.RUNNING, WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
     WorkerState.CANCELLING: {WorkerState.CANCELLING, WorkerState.IDLE, WorkerState.ERROR},
     WorkerState.STOPPING: {WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
-    WorkerState.RECORDING: {WorkerState.RECORDING, WorkerState.LOADING, WorkerState.STOPPING,
-                            WorkerState.IDLE, WorkerState.ERROR},
-    WorkerState.PLAYING: {WorkerState.PLAYING, WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
-    WorkerState.ERROR: {WorkerState.ERROR, WorkerState.IDLE, WorkerState.LOADING, WorkerState.PREPARING},
+    WorkerState.ERROR: {WorkerState.ERROR, WorkerState.IDLE, WorkerState.PREPARING},
 }
 
 
@@ -65,7 +56,6 @@ class Worker:
         self.cancelled = Event()
         self.disconnected = Event()
         self.job = self.session = self.engine = None
-        self.samples = {}
         self.engine_block_ms = None
         self.engine_warmed = False
         self.active_operation = ""
@@ -100,9 +90,8 @@ class Worker:
                             self.current_state.value, next_state.value)
                 return False
             self.current_state = next_state
-        self.emit("status", {"state": next_state.value, "message": message, "has_preview": bool(self.samples),
-                              "operation": self.active_operation,
-                              "preview_duration": len(self.samples.get("original", ())) / 48000})
+        self.emit("status", {"state": next_state.value, "message": message,
+                              "operation": self.active_operation})
         return True
 
     @contextmanager
@@ -229,35 +218,9 @@ class Worker:
                 self.guard.disarm()
             self.session = None
 
-    def record(self, args):
-        from voxsolo.backend.session import preview
-        self.get_block(args)
-        self.get_pitch(args)
-        self.device(args.get("input"), "input", physical=True)
-        engine = self.get_engine(self.get_block(args), self.get_pitch(args))
-        if self.cancelled.is_set():
-            return
-        with self.stage("preview_record", "正在录制最多五秒试听", timeout=15):
-            self.status("recording", "正在录音，请说话")
-            original = preview.record(self.audio, args["input"], self.cancelled)
-        if not self.cancelled.is_set() and len(original):
-            self.status("loading", "正在转换试听录音")
-            with self.stage("preview_convert", "正在转换试听录音", timeout=60):
-                converted = preview.convert(original, engine, self.get_block(args), self.cancelled)
-            if converted is not None and not self.cancelled.is_set():
-                self.samples = {"original": original, "converted": converted}
-
-    def play(self, args):
-        from voxsolo.backend.session import preview
-        self.device(args.get("output"), "output", physical=True)
-        with self.stage("preview_play", "正在播放试听", timeout=15):
-            preview.play(self.audio, args["output"], self.samples[args["kind"]], self.cancelled)
-
-    def background(self, action, args, state, message, *, operation, clear_preview=False):
+    def background(self, action, args, state, message, *, operation):
         if self.job is not None and self.job.is_alive():
             raise RuntimeError("当前会话正在使用音频设备，请先停止")
-        if clear_preview:
-            self.samples.clear()
         self.cancelled.clear()
         self.active_operation = operation
         self.stop_requested_at = None
@@ -281,7 +244,7 @@ class Worker:
                 if self.last_stats:
                     self.send({"event": "stats", "data": dict(self.last_stats), "session_id": self.session_id}, reliable=True)
                 self.active_operation = ""
-                self.status("idle", "试听已就绪" if self.samples else "就绪")
+                self.status("idle", "就绪")
             finally:
                 if self.stop_requested_at is not None:
                     elapsed_ms = round((monotonic() - self.stop_requested_at) * 1000, 2)
@@ -316,12 +279,6 @@ class Worker:
             return self.diagnostics()
         if operation == "start":
             self.background(self.live, args, "preparing", "正在加载音色并预热 GPU", operation="start")
-        elif operation == "record":
-            self.background(self.record, args, "loading", "正在准备录音", operation="record", clear_preview=True)
-        elif operation == "play":
-            if args.get("kind") not in ("original", "converted") or args["kind"] not in self.samples:
-                raise ValueError("请先录制一段试听，再选择原声或变声播放")
-            self.background(self.play, args, "playing", "正在播放试听", operation="play")
         elif operation == "stop":
             if self.job is not None and self.job.is_alive():
                 if self.current_state not in ("stopping", "cancelling"):
@@ -338,14 +295,6 @@ class Worker:
             pitch = self.get_pitch(args)
             if self.session is not None:
                 self.session.pitch = pitch
-        elif operation == "save":
-            from voxsolo.backend.session import preview
-            if self.job is not None and self.job.is_alive():
-                raise RuntimeError("请先停止录音或播放，再保存试听")
-            if not self.samples:
-                raise ValueError("请先录制一段试听")
-            with self.stage("preview_save", "正在保存试听"):
-                return {"path": preview.save(self.root / "data/recordings", self.samples)}
         else:
             raise ValueError(f"未知命令 {operation}")
         return {}
@@ -382,7 +331,6 @@ class Worker:
             self.cancelled.set()
             if self.job:
                 self.job.join(timeout=5)
-            self.samples.clear()
             self.outbox.close()
 
 

@@ -17,7 +17,7 @@ VoxSoloCYF 面向 Windows 桌面模式 VRChat，使用两个独立进程：PySid
 | `src/voxsolo/backend/engines/rvc.py` | RVC v2 推理适配、HuBERT/RMVPE/音色与索引加载、GPU 推理及跨块拼接。 |
 | `src/voxsolo/shared/` | 前后端共用的协议版本、运行环境、路径、错误和构建身份逻辑。 |
 | `packaging/` | 前后端独立的 PyInstaller 配置，以及构建、校验、升级、发布和回滚工具。 |
-| `tests/` | 设置、IPC、安全边界、前端操作、worker 响应和试听流程的自动化测试。 |
+| `tests/` | 设置、IPC、安全边界、前端操作和 worker 响应的自动化测试。 |
 
 `StudioBridge` 目前仍是较大的集成模块。新增逻辑时应尽量归入已有的传输、设置、共享状态或业务模块，再由 bridge 连接 QML 与对应模块。
 
@@ -53,7 +53,7 @@ VoxSoloCYF 面向 Windows 桌面模式 VRChat，使用两个独立进程：PySid
 | `data/cache/gui/`、`data/cache/worker/` | Qt/QML、临时目录和推理运行缓存。 |
 | `data/logs/` | 前端和 worker 日志。 |
 | `data/reports/` | 设备清单、诊断或发布检查报告。 |
-| `data/recordings/` | 用户主动保存的试听 WAV。试听过程中音频默认仅保留在 worker 内存中。 |
+| `data/recordings/` | 旧版本用户主动保存的录音。当前软件不再创建试听录音，升级时仍保留该目录。 |
 
 升级发布会保留 `data/` 和用户修改或导入的音色。发布事务、文件清单和目录要求见 `packaging/README.md`。
 

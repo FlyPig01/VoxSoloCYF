@@ -9,7 +9,8 @@ Item {
     objectName: "settingsPage"
     required property var vm
     property bool advanced: false
-    readonly property bool adjustable: ["running", "preparing", "cancelling", "stopping", "loading", "recording", "playing"].indexOf(vm.state) < 0
+    readonly property bool adjustable: ["running", "preparing", "cancelling", "stopping", "loading"].indexOf(vm.state) < 0
+    readonly property bool pitchAdjustable: ["idle", "error", "running"].indexOf(vm.state) >= 0
 
     function supportedBlocks() {
         var values = vm.supportedBlocks !== undefined ? vm.supportedBlocks : [250];
@@ -49,11 +50,16 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 18
                             ColumnLayout { Layout.fillWidth: true; spacing: 9; SectionLabel { text: qsTr("麦克风") } DeviceSelect { Layout.fillWidth: true; devices: page.vm.inputs; selectedId: page.vm.inputDevice; enabled: page.adjustable; placeholder: qsTr("请选择麦克风"); onDeviceSelected: function(id) { page.vm.setInput(id); } } }
-                            ColumnLayout { Layout.fillWidth: true; spacing: 9; SectionLabel { text: qsTr("耳机输出（试听与耳机监听）") } DeviceSelect { Layout.fillWidth: true; devices: page.vm.outputs; selectedId: page.vm.outputDevice; enabled: page.adjustable; placeholder: qsTr("请选择耳机"); onDeviceSelected: function(id) { page.vm.setOutput(id); } } }
+                            ColumnLayout { Layout.fillWidth: true; spacing: 9; SectionLabel { text: qsTr("耳机输出") } DeviceSelect { Layout.fillWidth: true; devices: page.vm.outputs; selectedId: page.vm.outputDevice; enabled: page.adjustable; placeholder: qsTr("请选择耳机"); onDeviceSelected: function(id) { page.vm.setOutput(id); } } }
                         }
                         Text {
-                            text: page.vm.deviceStatus !== undefined ? page.vm.deviceStatus : page.vm.cableDevice >= 0 ? qsTr("在 VRChat 的麦克风列表选择「CABLE Output（VB-Audio）」。") : qsTr("尚未检测到虚拟麦克风，耳机试听仍可使用。")
+                            text: page.vm.deviceStatus !== undefined ? page.vm.deviceStatus : page.vm.cableDevice >= 0 ? qsTr("在 VRChat 的麦克风列表选择「CABLE Output（VB-Audio）」。") : qsTr("尚未检测到虚拟麦克风，耳机输出仍可使用。")
                             color: T.Theme.secondary; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        }
+                        Text {
+                            visible: !page.adjustable
+                            text: qsTr("实时变声时设备保持不变。停止变声后可切换麦克风或耳机。")
+                            color: T.Theme.muted; font.pixelSize: T.Theme.fontCaption; Layout.fillWidth: true; wrapMode: Text.Wrap
                         }
                     }
                 }
@@ -67,12 +73,22 @@ Item {
                             Text { text: qsTr("声音"); color: T.Theme.text; font.pixelSize: T.Theme.fontSection; font.weight: Font.DemiBold }
                         }
                         RowLayout {
-                            Text { text: qsTr("音高调整"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody }
-                            Item { Layout.fillWidth: true }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Text { text: qsTr("变声音高"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody }
+                                Text {
+                                    text: qsTr("0 保持原音高；正值升高，负值降低。12 个半音约为一个八度，不改变音量。")
+                                    color: T.Theme.secondary
+                                    font.pixelSize: T.Theme.fontCaption
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                            }
                             Slider {
                                 id: pitch
                                 from: -12; to: 12; stepSize: 1; value: page.vm.pitch
-                                enabled: page.adjustable
+                                enabled: page.pitchAdjustable
                                 Layout.preferredWidth: 215
                                 onMoved: page.vm.setPitch(Math.round(value))
                                 background: Rectangle { x: pitch.leftPadding; y: pitch.topPadding + pitch.availableHeight / 2 - 2; width: pitch.availableWidth; height: 4; radius: 2; color: "#DFE8E3"; Rectangle { width: pitch.visualPosition * parent.width; height: parent.height; radius: 2; color: T.Theme.accent } }
@@ -132,20 +148,14 @@ Item {
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 28
-                                Metric { label: qsTr("单块处理耗时 P95"); value: page.metric("processing_p95_ms", 1); unit: qsTr("毫秒"); Layout.fillWidth: true }
-                                Metric { label: qsTr("输出欠载帧数"); value: page.metric("underrun_frames"); unit: qsTr("帧"); Layout.fillWidth: true }
-                                Metric { label: qsTr("输入与输出丢弃帧"); value: page.metric("dropped_frames"); unit: qsTr("帧"); Layout.fillWidth: true }
+                                Metric { label: qsTr("处理耗时（95% 的音频块）"); value: page.metric("processing_p95_ms", 1); unit: qsTr("毫秒"); Layout.fillWidth: true }
+                                Metric { label: qsTr("输出缺失帧"); value: page.metric("underrun_frames"); unit: qsTr("帧"); Layout.fillWidth: true }
+                                Metric { label: qsTr("输入/输出丢弃帧"); value: page.metric("dropped_frames"); unit: qsTr("帧"); Layout.fillWidth: true }
                                 Metric { label: qsTr("输入队列峰值"); value: page.metric("input_queue_max"); unit: qsTr("帧"); Layout.fillWidth: true }
                             }
                             Text { text: qsTr("这些数据统计变声引擎的分块处理和缓冲，不代表麦克风到游戏的总延迟。数据单位为帧，保留最近一次会话的数据。"); color: T.Theme.muted; font.pixelSize: 10; Layout.fillWidth: true; wrapMode: Text.Wrap }
                             LevelMeter { Layout.fillWidth: true; level: page.vm.inputLevel; label: qsTr("输入"); activeColor: T.Theme.audioCyan }
                             LevelMeter { Layout.fillWidth: true; level: page.vm.outputLevel; label: qsTr("输出"); activeColor: T.Theme.accent }
-                            Text {
-                                visible: page.vm.diagnosticsText !== undefined && page.vm.diagnosticsText.length > 0
-                                text: page.vm.diagnosticsText !== undefined ? page.vm.diagnosticsText : ""
-                                color: T.Theme.secondary; font.pixelSize: 10; font.family: "Consolas"
-                                wrapMode: Text.Wrap; Layout.fillWidth: true
-                            }
                             RowLayout {
                                 StudioButton { text: qsTr("导出诊断报告"); iconName: "download"; enabled: page.vm.exportDiagnostics !== undefined; onClicked: page.vm.exportDiagnostics() }
                                 StudioButton { text: qsTr("打开日志文件夹"); iconName: "folder"; enabled: page.vm.openLogsDirectory !== undefined; onClicked: page.vm.openLogsDirectory() }

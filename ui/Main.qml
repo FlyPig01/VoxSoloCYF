@@ -65,7 +65,7 @@ ApplicationWindow {
                     spacing: T.Theme.spaceTight
 
                     Repeater {
-                        model: [qsTr("首页"), qsTr("音色库"), qsTr("试听"), qsTr("音频变声"), qsTr("训练"), qsTr("设置")]
+                        model: [qsTr("首页"), qsTr("音色库"), qsTr("音频变声"), qsTr("训练"), qsTr("设置")]
                         delegate: Button {
                             id: navButton
                             required property int index
@@ -154,8 +154,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             HomePage { vm: window.appBridge; onNavigate: function(destination) { window.page = destination; } }
-            VoicesPage { vm: window.appBridge; onNavigate: function(destination) { window.page = destination; } }
-            AuditionPage { vm: window.appBridge }
+            VoicesPage { vm: window.appBridge }
             ConversionPage { vm: window.appBridge }
             TrainingPage { vm: window.appBridge }
             SettingsPage { vm: window.appBridge }
@@ -176,17 +175,11 @@ ApplicationWindow {
                 spacing: 10
                 Text {
                     Layout.fillWidth: true
-                    Layout.maximumWidth: window.width - 180
+                    Layout.maximumWidth: window.width - 120
                     text: window.appBridge.toast
                     wrapMode: Text.Wrap
                     color: "#FFFFFF"
                     font.pixelSize: T.Theme.fontBody
-                }
-                StudioButton {
-                    visible: window.appBridge.toastAction === "openRecordings"
-                    text: qsTr("打开文件夹")
-                    compact: true
-                    onClicked: window.appBridge.openRecordingsDirectory()
                 }
             }
         }
