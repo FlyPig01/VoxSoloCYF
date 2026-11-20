@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <title>VoxSoloCYF</title>
-  <desc>An original V-shaped voice waveform on a dark green rounded square.</desc>
-  <rect x="12" y="12" width="232" height="232" rx="58" fill="#173D30"/>
-  <path d="M58 80 L101 180 L129 113 L151 155 L198 80" fill="none" stroke="#8DE5B1" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <desc>A microphone inside a mint speech bubble on a dark green tile.</desc>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#123C30"/>
+  <path d="M75 43h106c21 0 38 17 38 38v74c0 21-17 38-38 38h-71l-44 23 5-23c-19-2-34-18-34-38V81c0-21 17-38 38-38Z" fill="#B8F3CD"/>
+  <rect x="106" y="61" width="44" height="76" rx="22" fill="#123C30"/>
+  <path d="M92 112v7a36 36 0 0 0 72 0v-7m-36 43v19m-20 0h40" fill="none" stroke="#123C30" stroke-width="13" stroke-linecap="round"/>
 </svg>

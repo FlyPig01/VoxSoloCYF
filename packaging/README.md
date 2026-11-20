@@ -2,13 +2,18 @@
 
 Use `build-voxsolo.ps1` for the product release. The GPU diagnostic build uses
 `build-rvc-smoke.ps1` and has its own manifest and verification commands.
+Its output lives at `.work/phase1/frozen/rvc-smoke/`, outside the product's
+`dist/` directory. The diagnostic builder includes `src/` for the shared engine.
 
 ```powershell
 # Build both programs, stage all offline assets, verify every managed file.
 .\packaging\build-voxsolo.ps1
 
-# Also make a clean ZIP, scan with Windows Defender, and activate the build.
-.\packaging\build-voxsolo.ps1 -Archive -ScanDefender -Publish
+# Publish the normal directory build; no ZIP is created.
+.\packaging\build-voxsolo.ps1 -Publish
+
+# Optionally scan the candidate with Windows Defender before publication.
+.\packaging\build-voxsolo.ps1 -ScanDefender -Publish
 
 # Validate a candidate or the installed release without building.
 .\packaging\build-voxsolo.ps1 -Action Validate -Candidate 'D:\release\VoxSoloCYF'
@@ -72,11 +77,17 @@ the live release and its retained backup need additional free disk space. A copy
 failure leaves the installed directory untouched. Old backups and failed
 candidates are retained for inspection, not deleted automatically.
 
+The normal workflow produces the program directory and does not create a ZIP.
+For an explicitly requested archive, add `-Archive` to the build command.
 Payload sizes in the manifest exclude mutable `data/` and the manifest itself.
-With `-Archive`, the ZIP size and checksum are measured separately in
+For that optional archive, the ZIP size and checksum are measured separately in
 `build/voxsolo-release/archive-<build ID>.json`; `data/` is excluded from the ZIP.
 Unsigned executables are reported as unsigned, rather than represented as
 signed or guaranteed free of antivirus false positives.
+
+New builds do not pre-create `data/recordings/`. An explicit recording save
+creates it when needed. Updates and rollbacks still preserve the entire existing
+`data/` directory, including any prior recordings.
 
 `build-icon.py` renders the SVG master to the shared multi-resolution ICO.
 Its optional `--preview` contact sheet is excluded from the release.

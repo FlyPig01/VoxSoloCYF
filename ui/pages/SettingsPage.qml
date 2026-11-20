@@ -56,7 +56,7 @@ Item {
                     }
                 }
                 Panel {
-                    Layout.fillWidth: true; implicitHeight: 247
+                    Layout.fillWidth: true; implicitHeight: 186
                     ColumnLayout {
                         anchors.fill: parent; anchors.margins: 23; spacing: 17
                         Text { text: "声音"; color: T.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
@@ -73,11 +73,6 @@ Item {
                                 handle: Rectangle { x: pitch.leftPadding + pitch.visualPosition * (pitch.availableWidth - width); y: pitch.topPadding + pitch.availableHeight / 2 - height / 2; width: 15; height: 15; radius: 8; color: T.Theme.accent }
                             }
                             Text { text: (page.vm.pitch > 0 ? "+" : "") + page.vm.pitch + " 半音"; color: T.Theme.accent; font.pixelSize: 12; Layout.preferredWidth: 63; horizontalAlignment: Text.AlignRight }
-                        }
-                        RowLayout {
-                            ColumnLayout { spacing: 5; Text { text: "使用虚拟麦克风时同时监听"; color: T.Theme.text; font.pixelSize: 12 } Text { text: "通过所选耳机听到变声结果。"; color: T.Theme.secondary; font.pixelSize: 11 } }
-                            Item { Layout.fillWidth: true }
-                            Toggle { checked: page.vm.monitoring; enabled: page.adjustable; onToggled: page.vm.setMonitoring(checked) }
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border }
                         RowLayout { Text { text: "全局快捷键"; color: T.Theme.text; font.pixelSize: 12 } Item { Layout.fillWidth: true } Text { text: "尚未开放"; color: T.Theme.muted; font.pixelSize: 11 } }

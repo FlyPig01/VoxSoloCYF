@@ -143,6 +143,7 @@ class StudioBridge(QObject):
             return
         self._state, self._message = "loading", "正在连接声音引擎…"
         self._devices_ready = False
+        self._has_preview = False
         self.changed.emit()
         address = rf"\\.\pipe\voxsolo-{uuid.uuid4().hex}"
         key = secrets.token_bytes(32)
@@ -244,7 +245,7 @@ class StudioBridge(QObject):
         if not self._closing:
             tail = self._log_tail.strip().splitlines()
             detail = tail[-1] if tail else f"退出码 {exit_code}"
-            if self._state != "error":
+            if self._state != "error" or self._wire_connected:
                 self._on_failure(f"声音引擎已退出：{detail}")
             self.changed.emit()
 
@@ -261,6 +262,7 @@ class StudioBridge(QObject):
             return
         self._connected = False
         self._wire_connected = False
+        self._has_preview = False
         self._operation_deadline = 0.0
         self._pending.clear()
         self._retry_after = monotonic() + 1.0
@@ -374,12 +376,6 @@ class StudioBridge(QObject):
             self._devices_ready = True
             log.info("session=%s Devices ready", self._session_id)
             self.changed.emit()
-        elif operation == "record":
-            self._has_preview = bool(result.get("has_preview", self._has_preview))
-            self.changed.emit()
-        elif operation == "save":
-            path = result.get("path", result.get("directory", ""))
-            self._show_toast(f"试听已保存{('：' + str(path)) if path else '到软件录音目录。'}")
 
     @staticmethod
     def _level(value: object) -> float:
@@ -607,9 +603,6 @@ class StudioBridge(QObject):
             self._show_toast("请先选择耳机输出。")
             return
         self._command("play", {"output": self._output, "kind": kind})
-
-    @Slot()
-    def savePreview(self) -> None: self._command("save")
 
     @Slot()
     def openDataDirectory(self) -> None:

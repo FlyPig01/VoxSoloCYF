@@ -10,7 +10,7 @@ are preserved by the publisher; old valid releases remain available to roll back
 .EXAMPLE
 .\packaging\build-voxsolo.ps1
 .EXAMPLE
-.\packaging\build-voxsolo.ps1 -Publish -Archive
+.\packaging\build-voxsolo.ps1 -Publish
 .EXAMPLE
 .\packaging\build-voxsolo.ps1 -Action Update -Candidate 'D:\release\VoxSoloCYF'
 .EXAMPLE
@@ -117,7 +117,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $snapshot 'ui') -Destination (Join-Path $stage 'ui') -Recurse
     $iconPreview = Join-Path $stage 'ui/assets/app-icon-preview.png'
     if (Test-Path -LiteralPath $iconPreview -PathType Leaf) { Remove-Item -LiteralPath $iconPreview }
-    foreach ($folder in @('data/cache/gui', 'data/cache/worker', 'data/logs', 'data/reports', 'data/recordings')) {
+    foreach ($folder in @('data/cache/gui', 'data/cache/worker', 'data/logs', 'data/reports')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $stage $folder) | Out-Null
     }
     Invoke-ReleaseHelper @('stage-models', '--repo', $projectRoot, '--candidate', $stage, '--assets', $AssetsRoot, '--upstream', $UpstreamRoot) | Out-Null

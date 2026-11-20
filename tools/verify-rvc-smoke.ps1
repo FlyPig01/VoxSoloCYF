@@ -10,7 +10,7 @@ $voiceHash = '12f819e129c6e48779439e491b85593b8819d094f751c3515ea13be6bd8b5a59'
 $indexHash = '14c3a6fb421ed0c77654bb9ed5778307ff0204d7b047b6bbe37922af42f601ab'
 
 if ($Frozen) {
-    $bundle = Join-Path $repo 'dist/rvc-smoke'
+    $bundle = Join-Path $work 'frozen/rvc-smoke'
     $program = Join-Path $bundle 'rvc-smoke.exe'
     $voice = Join-Path $bundle 'assets/voices/smoke/voice.pth'
     $index = Join-Path $bundle 'assets/voices/smoke/voice.index'

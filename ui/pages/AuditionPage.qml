@@ -10,12 +10,12 @@ Item {
     readonly property bool idle: ["idle", "error"].indexOf(vm.state) >= 0
     readonly property bool recording: vm.state === "recording"
     readonly property bool canRecord: vm.canRecord !== undefined ? vm.canRecord : (vm.connected && idle && vm.inputDevice >= 0)
+    readonly property bool canPlay: vm.hasPreview && idle && (vm.connected || vm.previewMode) && vm.outputDevice >= 0
 
     ColumnLayout {
         anchors.fill: parent; spacing: 24
         PageHeader {
             Layout.fillWidth: true; title: "试听"; subtitle: "用同一句话，对比原声与变声。"
-            StudioButton { text: "保存录音"; enabled: page.vm.hasPreview && page.idle; onClicked: page.vm.savePreview() }
         }
         Panel {
             Layout.fillWidth: true; implicitHeight: 216
@@ -54,12 +54,12 @@ Item {
                         }
                         Text { text: page.vm.hasPreview ? modelData.note : "录制后即可播放"; color: T.Theme.secondary; font.pixelSize: 11 }
                         Item { Layout.fillHeight: true }
-                        StudioButton { text: "播放"; implicitWidth: 95; enabled: page.vm.hasPreview && page.idle; onClicked: page.vm.playPreview(modelData.kind) }
+                        StudioButton { text: "播放"; implicitWidth: 95; enabled: page.canPlay; onClicked: page.vm.playPreview(modelData.kind) }
                     }
                 }
             }
         }
-        Text { text: "试听录音默认保存在内存中。点击“保存录音”后才会写入软件目录。"; color: T.Theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Text { text: "录音仅保留在本次运行中，重新录制或退出软件后清空。"; color: T.Theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
         Item { Layout.fillHeight: true }
     }
 }

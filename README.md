@@ -8,14 +8,14 @@
 | 后端 | 独立 Python 实时工作进程 |
 | 转换 | 标准 RVC v2、PyTorch CUDA、RMVPE |
 | 训练 | 已有独立页面，Python 扩展待接入 |
-| 交付 | 双 EXE 便携包，完整解压后双击运行 |
-| 存储 | 应用模型、配置、录音、缓存和日志位于软件目录 |
+| 交付 | 双 EXE 程序目录，双击运行 |
+| 存储 | 模型、配置、缓存和日志位于软件目录。试听音频只留在内存 |
 
 ## 使用
 
 1. 双击 `dist/VoxSoloCYF/VoxSoloCYF.exe`。戴好耳机，在首页点击「开始变声」。若提示设置设备，选好麦克风和耳机再返回首页。
-2. 用于 VRChat 时，首页选「虚拟麦克风」，在 VRChat 的麦克风设备中选择 `CABLE Output`。虚拟麦克风使用 Windows 上已安装的 VB-CABLE。
-3. 「试听」可录最多 5 秒，分别播放原声和变声，并按需保存到 `data/recordings/`。
+2. 用于 VRChat 时，首页选「虚拟麦克风」，并按需选「带监听」。在 VRChat 的麦克风设备中选择 `CABLE Output`。虚拟麦克风使用 Windows 上已安装的 VB-CABLE。
+3. 「试听」可录最多 5 秒，分别播放原声和变声。录音只留在内存，重录或退出时清空。
 
 ## 开发与构建
 
@@ -24,9 +24,9 @@
 .\.venv\Scripts\python.exe -B .\tools\fetch_rvc_assets.py --wav
 $env:PYTHONPATH = Join-Path (Get-Location) 'src'
 .\.venv\Scripts\python.exe -B -m voxsolo.frontend.main --preview-ui
-.\packaging\build-voxsolo.ps1 -Publish -Archive
+.\packaging\build-voxsolo.ps1 -Publish
 ```
 
 外置 `ui/` 包含 QML 页面、主题和图标。`src/voxsolo/frontend/` 管理界面状态和子进程。`src/voxsolo/backend/` 独立提供设备、音频会话和 RVC 推理。`src/voxsolo/shared/` 定义控制协议、模型路径和构建身份。前端可用预览模式独立运行。后端可通过 `VoxSoloWorker.exe --root <软件目录> --list-devices` 独立枚举设备，结果保存在 `data/reports/devices.json`。
 
-目录、实现与验收要求见 [界面改版与工程加固方案](docs/界面改版与工程加固方案.md) 和 [打包文档](packaging/README.md)。本轮测试见 [便携版验收](docs/便携版验收.md)。原始 GPU 原型的命令、样本出处及实测见 [第一步 GPU 实测](docs/第一步-GPU实测.md)。
+本次更新见 [首页监听、试听音量与构建整理方案](docs/首页监听、试听音量与构建整理方案.md)。双进程架构见 [界面改版与工程加固方案](docs/界面改版与工程加固方案.md) 和 [打包文档](packaging/README.md)。原始 GPU 原型的命令、样本出处及实测见 [第一步 GPU 实测](docs/第一步-GPU实测.md)。

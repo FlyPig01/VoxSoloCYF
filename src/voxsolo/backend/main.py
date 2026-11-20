@@ -192,7 +192,7 @@ class Worker:
             self.status("loading", "正在转换试听录音")
             with self.stage("preview_convert", "正在转换试听录音", timeout=60):
                 converted = preview.convert(original, engine, self.get_block(args), self.cancelled)
-            if converted is not None:
+            if converted is not None and not self.cancelled.is_set():
                 self.samples = {"original": original, "converted": converted}
 
     def play(self, args):
@@ -201,9 +201,11 @@ class Worker:
         with self.stage("preview_play", "正在播放试听", timeout=15):
             preview.play(self.audio, args["output"], self.samples[args["kind"]], self.cancelled)
 
-    def background(self, action, args, state, message):
+    def background(self, action, args, state, message, *, clear_preview=False):
         if self.job is not None and self.job.is_alive():
             raise RuntimeError("当前会话正在使用音频设备，请先停止")
+        if clear_preview:
+            self.samples.clear()
         self.cancelled.clear()
         self.status(state, message)
 
@@ -253,7 +255,7 @@ class Worker:
         if operation == "start":
             self.background(self.live, args, "loading", "正在加载音色并预热 GPU")
         elif operation == "record":
-            self.background(self.record, args, "loading", "正在准备录音")
+            self.background(self.record, args, "loading", "正在准备录音", clear_preview=True)
         elif operation == "play":
             if args.get("kind") not in ("original", "converted") or args["kind"] not in self.samples:
                 raise ValueError("请先录制一段试听，再选择原声或变声播放")
@@ -264,14 +266,6 @@ class Worker:
             pitch = self.get_pitch(args)
             if self.session is not None:
                 self.session.pitch = pitch
-        elif operation == "save":
-            from voxsolo.backend.session import preview
-            if self.job is not None and self.job.is_alive():
-                raise RuntimeError("请先停止录音或播放，再保存试听")
-            if not self.samples:
-                raise ValueError("请先录制一段试听")
-            with self.stage("preview_save", "正在保存试听"):
-                return {"path": preview.save(self.root / "data/recordings", self.samples)}
         else:
             raise ValueError(f"未知命令 {operation}")
         return {}
@@ -308,6 +302,7 @@ class Worker:
             self.cancelled.set()
             if self.job:
                 self.job.join(timeout=5)
+            self.samples.clear()
             self.outbox.close()
 
 

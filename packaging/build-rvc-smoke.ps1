@@ -12,7 +12,7 @@ beside the executable, outside PyInstaller's runtime directory.
 & 'D:\E\工作区\VoxSoloCYF\packaging\build-rvc-smoke.ps1' `
     -ModelPath 'D:\models\voice.pth' -IndexPath 'D:\models\voice.index'
 
-The output defaults to dist\rvc-smoke. It must not exist already: choose another
+The output defaults to .work\phase1\frozen\rvc-smoke. It must not exist already: choose another
 -OutputRoot or remove/archive the previous generated bundle deliberately.
 #>
 [CmdletBinding()]
@@ -64,7 +64,7 @@ function Copy-AssetNotices {
 $Python = Get-ProjectPath $Python '.venv\Scripts\python.exe'
 $UpstreamRoot = Get-ProjectPath $UpstreamRoot '.work\phase1\rvc'
 $AssetsRoot = Get-ProjectPath $AssetsRoot (Join-Path $UpstreamRoot 'assets')
-$OutputRoot = Get-ProjectPath $OutputRoot 'dist'
+$OutputRoot = Get-ProjectPath $OutputRoot '.work\phase1\frozen'
 $ModelPath = Get-ProjectPath $ModelPath ''
 if (-not [string]::IsNullOrWhiteSpace($IndexPath)) {
     $IndexPath = Get-ProjectPath $IndexPath ''
@@ -79,6 +79,7 @@ $buildRoot = Join-Path $projectRoot 'build\rvc-smoke'
 
 Assert-File $Python 'Existing virtual-environment Python'
 Assert-File $entryPoint 'Smoke CLI entry point'
+Assert-File (Join-Path $projectRoot 'src\voxsolo\backend\engines\rvc.py') 'Shared RVC engine'
 Assert-File (Join-Path $UpstreamRoot 'infer\rtrvc.py') 'Upstream RVC source'
 Assert-File (Join-Path $UpstreamRoot 'infer\hubert.py') 'Upstream HuBERT source'
 Assert-File (Join-Path $localeSource 'en_US.json') 'Upstream localization data'
@@ -131,6 +132,7 @@ $buildArguments = @(
     '--workpath', (Join-Path $buildRoot 'work'),
     '--specpath', $buildRoot,
     '--paths', $UpstreamRoot,
+    '--paths', (Join-Path $projectRoot 'src'),
     # The realtime modules use explicit imports. Locale JSON lives outside the PYZ.
     '--add-data', "${localeSource};i18n/locale",
     '--collect-all', 'librosa',
