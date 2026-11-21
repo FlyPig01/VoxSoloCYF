@@ -6,24 +6,23 @@ Build and validate a complete VoxSoloCYF release, then optionally activate it.
 One build ID covers both independently frozen programs. A fresh complete
 candidate is assembled under dist/.staging before publication. No downloads
 or dependency installation occur here. User data and edited/imported voices
-are preserved by the publisher; old valid releases remain available to roll back.
+are preserved by the publisher. Previous program files are deleted on update.
 .EXAMPLE
 .\packaging\build-voxsolo.ps1
 .EXAMPLE
 .\packaging\build-voxsolo.ps1 -Publish
 .EXAMPLE
 .\packaging\build-voxsolo.ps1 -Action Update -Candidate 'D:\release\VoxSoloCYF'
-.EXAMPLE
-.\packaging\build-voxsolo.ps1 -Action Rollback
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Build', 'Validate', 'Publish', 'Update', 'Rollback')]
+    [ValidateSet('Build', 'Validate', 'Publish', 'Update')]
     [string] $Action = 'Build',
     [string] $Candidate,
     [string] $Python,
     [string] $UpstreamRoot,
     [string] $AssetsRoot,
+    [string] $CalibrationAssets,
     [string] $ProductVersion = '0.1.0',
     [switch] $Publish,
     [switch] $Archive,
@@ -55,6 +54,16 @@ $Python = Resolve-BuildPath $Python '.venv\Scripts\python.exe'
 $UpstreamRoot = Resolve-BuildPath $UpstreamRoot '.work\phase1\rvc'
 $AssetsRoot = Resolve-BuildPath $AssetsRoot (Join-Path $UpstreamRoot 'assets')
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "Existing build Python missing: $Python" }
+if ($CalibrationAssets) {
+    $CalibrationAssets = Resolve-BuildPath $CalibrationAssets ''
+    foreach ($file in @('model.int8.onnx', 'tokens.txt')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $CalibrationAssets $file) -PathType Leaf)) {
+            throw "Missing calibration asset: $file"
+        }
+    }
+    & $Python -B -c 'import sherpa_onnx'
+    if ($LASTEXITCODE -ne 0) { throw 'Install the calibration recognition dependencies before bundling its model.' }
+}
 if ($Candidate) { $Candidate = Resolve-BuildPath $Candidate '' }
 
 if ($Action -ne 'Build') {
@@ -72,6 +81,8 @@ try {
 } catch {
     throw 'Another release build is using the fixed source snapshot. Wait for it to finish before rebuilding.'
 }
+$stage = $null
+$buildSucceeded = $false
 try {
 foreach ($required in @('src/voxsolo/frontend/main.py', 'src/voxsolo/backend/main.py', 'src/voxsolo/backend/secure_pipe.py', 'ui/Main.qml', 'ui/assets/app-icon.svg')) {
     if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $required) -PathType Leaf)) { throw "Missing source: $required" }
@@ -113,6 +124,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $frontend 'VoxSoloCYF.exe') -Destination $stage
             Copy-Item -LiteralPath (Join-Path $frontend 'ui-runtime') -Destination (Join-Path $stage 'ui-runtime') -Recurse
         }
+        [IO.Directory]::Delete($componentStage, $true)
     }
     Copy-Item -LiteralPath (Join-Path $snapshot 'ui') -Destination (Join-Path $stage 'ui') -Recurse
     $iconPreview = Join-Path $stage 'ui/assets/app-icon-preview.png'
@@ -121,6 +133,13 @@ try {
         New-Item -ItemType Directory -Force -Path (Join-Path $stage $folder) | Out-Null
     }
     Invoke-ReleaseHelper @('stage-models', '--repo', $projectRoot, '--candidate', $stage, '--assets', $AssetsRoot, '--upstream', $UpstreamRoot) | Out-Null
+    if ($CalibrationAssets) {
+        $calibrationTarget = Join-Path $stage 'models/calibration/paraformer'
+        New-Item -ItemType Directory -Force -Path $calibrationTarget | Out-Null
+        foreach ($file in @('model.int8.onnx', 'tokens.txt')) {
+            Copy-Item -LiteralPath (Join-Path $CalibrationAssets $file) -Destination $calibrationTarget
+        }
+    }
     $manifest = Invoke-ReleaseHelper @('finalize', '--repo', $projectRoot, '--candidate', $stage)
     # An internally consistent file list is not enough: validate the actual
     # frozen UI, worker imports, handshake and device enumeration before sharing.
@@ -142,6 +161,7 @@ try {
     } else {
         Write-Host "Ready to publish: .\packaging\build-voxsolo.ps1 -Action Publish -Candidate '$stage'"
     }
+    $buildSucceeded = $true
 } finally {
     $env:VOXSOLO_UPSTREAM_ROOT = $priorUpstream
     $env:VOXSOLO_BUILD_INFO_FILE = $priorInfo
@@ -149,5 +169,24 @@ try {
     $env:VOXSOLO_SOURCE_ROOT = $priorSource
 }
 } finally {
+    $componentStageRoot = Join-Path $buildRoot 'stage'
+    if (Test-Path -LiteralPath $componentStageRoot -PathType Container) {
+        [IO.Directory]::Delete($componentStageRoot, $true)
+    }
+    if (-not $buildSucceeded -and $stage -and (Test-Path -LiteralPath $stage -PathType Container)) {
+        [IO.Directory]::Delete($stage, $true)
+    }
+    if ($stage) {
+        $stageParent = Split-Path -Parent $stage
+        if ((Test-Path -LiteralPath $stageParent -PathType Container) -and
+            (Get-ChildItem -LiteralPath $stageParent -Force | Measure-Object).Count -eq 0) {
+            [IO.Directory]::Delete($stageParent)
+        }
+        $stagingRoot = Split-Path -Parent $stageParent
+        if ((Test-Path -LiteralPath $stagingRoot -PathType Container) -and
+            (Get-ChildItem -LiteralPath $stagingRoot -Force | Measure-Object).Count -eq 0) {
+            [IO.Directory]::Delete($stagingRoot)
+        }
+    }
     $buildLock.Dispose()
 }

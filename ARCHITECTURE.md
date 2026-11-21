@@ -9,11 +9,13 @@ VoxSoloCYF 面向 Windows 桌面模式 VRChat，使用两个独立进程：PySid
 | `ui/` | QML 主窗口、页面、通用控件、主题、图标和界面翻译资源。 |
 | `src/voxsolo/frontend/main.py` | 创建 Qt 应用、加载 QML、设置软件根目录并启动前端。支持 `--preview-ui` 和 `--smoke-ui`。 |
 | `src/voxsolo/frontend/bridge.py` | `StudioBridge` 是 QML 的 ViewModel 和当前前端集成点，管理 UI 状态、worker 进程、消息路由、操作、诊断与设置。 |
+| `src/voxsolo/frontend/file_conversion.py` | 记录文件页的选择、进度、试听与导出状态。 |
 | `src/voxsolo/frontend/transport.py`、`src/voxsolo/backend/secure_pipe.py` | 连接本地命名管道。连接受当前用户安全描述符限制，并使用随机密钥进行认证。 |
 | `src/voxsolo/frontend/settings_store.py`、`strings.py` | 设置读写，以及供 Python 界面逻辑使用的文案和错误信息。 |
 | `src/voxsolo/backend/main.py` | worker 入口、控制命令分派、会话生命周期和状态事件。正常运行时不创建 Qt 窗口。 |
 | `src/voxsolo/backend/audio/` | 实际 WASAPI 音频设备和固定音频样本适配。 |
 | `src/voxsolo/backend/session/` | 实时 PCM 缓冲、分块处理、输入输出流管理和性能统计。 |
+| `src/voxsolo/backend/session/file_conversion.py` | 解码本地音频，复用 RVC 引擎分块变声，把内存里的结果写成用户指定的 WAV。 |
 | `src/voxsolo/backend/engines/rvc.py` | RVC v2 推理适配、HuBERT/RMVPE/音色与索引加载、GPU 推理及跨块拼接。 |
 | `src/voxsolo/shared/` | 前后端共用的协议版本、运行环境、路径、错误和构建身份逻辑。 |
 | `packaging/` | 前后端独立的 PyInstaller 配置，以及构建、校验、升级、发布和回滚工具。 |
@@ -41,7 +43,9 @@ VoxSoloCYF 面向 Windows 桌面模式 VRChat，使用两个独立进程：PySid
 
 `--preview-ui` 使用前端预览状态，不启动 worker，也不打开音频设备，适合界面布局和页面状态检查。`--smoke-ui` 同样不连接 worker，加载 QML 后退出，可用于 CI 检查 QML 导入与渲染入口。
 
-产品运行时，前端通过 `QProcess` 启动同一软件目录内的 worker。worker 的 `--root` 参数决定模型、日志、缓存和报告位置。当前存在 `ConversionPage.qml` 与 `TrainingPage.qml` 页面结构，但文件转换、音色导入和训练能力尚未由 worker 提供，实际可用能力以 worker 握手返回的 capabilities 为准。
+产品运行时，前端通过 `QProcess` 启动同一软件目录内的 worker。worker 的 `--root` 参数决定模型、日志、缓存和报告位置。侧栏和页面操作依据 worker 握手返回的 capabilities 启用对应能力。
+
+音频变声由 worker 调度，与实时变声和音色校准共用一个任务入口。窗口发送源文件路径、音色和用户选择的导出路径。转换结果留在 worker 内存，试听通过实体耳机或扬声器，导出采用同目录临时文件和原子重命名。
 
 ## 文件与数据归属
 

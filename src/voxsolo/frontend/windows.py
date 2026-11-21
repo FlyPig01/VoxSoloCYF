@@ -5,6 +5,7 @@ from ctypes import wintypes
 import getpass
 import hashlib
 import os
+from time import monotonic, sleep
 
 from PySide6.QtCore import QObject, QLockFile, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -12,6 +13,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 class LocalInstance(QObject):
     activated = Signal()
+    quitRequested = Signal()
 
     def __init__(self, root):
         super().__init__()
@@ -20,6 +22,7 @@ class LocalInstance(QObject):
         self.lock = QLockFile(str(root / "data" / "desktop.lock"))
         self.lock.setStaleLockTime(0)
         self.server = QLocalServer(self)
+        self.quit_server = QLocalServer(self)
 
     def acquire(self):
         if not self.lock.tryLock(0):
@@ -34,6 +37,14 @@ class LocalInstance(QObject):
             self.lock.unlock()
             raise RuntimeError(self.server.errorString())
         self.server.newConnection.connect(self._activate)
+        self.quit_server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        quit_name = self.name + "-quit"
+        QLocalServer.removeServer(quit_name)
+        if not self.quit_server.listen(quit_name):
+            self.server.close()
+            self.lock.unlock()
+            raise RuntimeError(self.quit_server.errorString())
+        self.quit_server.newConnection.connect(self._request_quit)
         return True
 
     def _activate(self):
@@ -43,7 +54,31 @@ class LocalInstance(QObject):
             socket.deleteLater()
         self.activated.emit()
 
+    def _request_quit(self):
+        while self.quit_server.hasPendingConnections():
+            socket = self.quit_server.nextPendingConnection()
+            socket.abort()
+            socket.deleteLater()
+        self.quitRequested.emit()
+
+    def request_quit(self, timeout=10):
+        """Wait for desktop shutdown to release its app-directory lock."""
+        deadline = monotonic() + timeout
+        requested = False
+        while monotonic() < deadline:
+            if self.lock.tryLock(0):
+                self.lock.unlock()
+                return True
+            if not requested:
+                socket = QLocalSocket()
+                socket.connectToServer(self.name + "-quit")
+                requested = socket.waitForConnected(200)
+                socket.disconnectFromServer()
+            sleep(0.1)
+        return False
+
     def close(self):
+        self.quit_server.close()
         self.server.close()
         self.lock.unlock()
 

@@ -64,12 +64,32 @@ Canvas {
         } else if (name === "check") {
             context.moveTo(4, 10.5); context.lineTo(8, 14.5); context.lineTo(16, 5.5);
         } else if (name === "settings") {
-            context.arc(10, 10, 3, 0, Math.PI * 2);
-            for (var i = 0; i < 8; i++) {
-                var angle = i * Math.PI / 4;
-                context.moveTo(10 + 5 * Math.cos(angle), 10 + 5 * Math.sin(angle));
-                context.lineTo(10 + 8 * Math.cos(angle), 10 + 8 * Math.sin(angle));
+            var radii = [6.5, 8.5, 8.5, 6.5];
+            var offsets = [-0.22, -0.18, 0.18, 0.22];
+            for (var tooth = 0; tooth < 8; tooth++) {
+                for (var corner = 0; corner < radii.length; corner++) {
+                    var angle = tooth * Math.PI / 4 + offsets[corner];
+                    var x = 10 + radii[corner] * Math.cos(angle);
+                    var y = 10 + radii[corner] * Math.sin(angle);
+                    if (tooth === 0 && corner === 0)
+                        context.moveTo(x, y);
+                    else
+                        context.lineTo(x, y);
+                }
             }
+            context.closePath();
+            context.moveTo(12.7, 10);
+            context.arc(10, 10, 2.7, 0, Math.PI * 2);
+        } else if (name === "tune") {
+            context.moveTo(3, 5); context.lineTo(7, 5);
+            context.moveTo(10, 5); context.lineTo(17, 5);
+            context.moveTo(7, 3); context.lineTo(7, 7);
+            context.moveTo(3, 10); context.lineTo(12, 10);
+            context.moveTo(15, 10); context.lineTo(17, 10);
+            context.moveTo(12, 8); context.lineTo(12, 12);
+            context.moveTo(3, 15); context.lineTo(7, 15);
+            context.moveTo(10, 15); context.lineTo(17, 15);
+            context.moveTo(7, 13); context.lineTo(7, 17);
         } else if (name === "retry") {
             context.arc(10, 10, 6, Math.PI * 0.15, Math.PI * 1.8);
             context.moveTo(13.5, 3.5); context.lineTo(17, 4); context.lineTo(16.5, 7.5);

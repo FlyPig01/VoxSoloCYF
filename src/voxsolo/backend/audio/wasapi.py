@@ -3,45 +3,31 @@
 from contextlib import contextmanager
 import ctypes
 import logging
-import os
 
 import numpy as np
 import sounddevice as sd
 
+from .windows_endpoints import (com_apartment, default_capture_endpoints, endpoint_active,
+                                endpoint_info, is_cable_endpoint, is_standard_cable)
+
 RATE = 48000
 log = logging.getLogger("voxsolo.worker.audio")
 
-
-@contextmanager
-def com_apartment():
-    """Balance COM on the actual thread that enumerates/opens WASAPI streams."""
-    if os.name != "nt":
-        yield
-        return
-    ole = ctypes.OleDLL("ole32")
-    ole.CoInitializeEx.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
-    ole.CoInitializeEx.restype = ctypes.c_long
-    ole.CoUninitialize.argtypes = ()
-    # MTA is supported by WASAPI. An already initialized STA remains valid;
-    # RPC_E_CHANGED_MODE must not be paired with CoUninitialize here.
-    try:
-        result = ole.CoInitializeEx(None, 0)
-    except OSError as error:
-        if getattr(error, "winerror", None) in (-2147417850, 0x80010106):
-            result = -2147417850
-        else:
-            raise RuntimeError("无法初始化 Windows 音频线程，请停止后重试") from error
-    balanced = result in (0, 1)
-    if result < 0 and result != -2147417850:
-        raise RuntimeError(f"Windows 音频线程 COM 初始化失败 (0x{result & 0xffffffff:08x})")
-    try:
-        yield
-    finally:
-        if balanced:
-            ole.CoUninitialize()
-
-
 class WasapiAudio:
+    def __init__(self):
+        # The sounddevice binding does not expose this public PortAudio extension.
+        self._portaudio = ctypes.CDLL(sd._libname)
+        self._imm_device = self._portaudio.PaWasapi_GetIMMDevice
+        self._imm_device.argtypes = (ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))
+        self._imm_device.restype = ctypes.c_int
+
+    def _endpoint(self, index):
+        pointer = ctypes.c_void_p()
+        if self._imm_device(index, ctypes.byref(pointer)) != 0 or not pointer:
+            raise OSError("无法读取所选 Windows 音频设备，请刷新设备。")
+        # The pointer belongs to PortAudio. GetId and the property store are public IMMDevice calls.
+        return endpoint_info(pointer) if endpoint_active(pointer) else None
+
     def devices(self):
         with com_apartment():
             return self._devices()
@@ -51,19 +37,49 @@ class WasapiAudio:
         if host is None:
             raise RuntimeError("Windows WASAPI 设备不可用")
         inputs, outputs = [], []
-        cable = None
+        cable_outputs, cable_inputs = [], []
         for index in host["devices"]:
             device = sd.query_devices(index)
-            entry = {"id": index, "name": device["name"]}
-            # Never offer the cable's receiving endpoint as a physical mic;
-            # selecting it would feed our own converted output back into RVC.
-            if device["max_input_channels"] and not device["name"].upper().startswith("CABLE"):
-                inputs.append(entry)
+            try:
+                info = self._endpoint(index)
+            except OSError:
+                log.warning("Could not inspect WASAPI endpoint %d", index, exc_info=True)
+                continue
+            if info is None:
+                continue
+            entry = {"id": index, "name": info["name"] or device["name"], "endpoint_id": info["endpoint_id"]}
+            name = device["name"].upper()
+            if device["max_input_channels"]:
+                if is_standard_cable(info) and info["description"].upper() == "CABLE OUTPUT":
+                    cable_inputs.append({**entry, "virtual": True})
+                if not is_cable_endpoint(info) and not name.startswith("CABLE"):
+                    inputs.append(entry)
             if device["max_output_channels"]:
-                outputs.append(entry)
-                if device["name"].startswith("CABLE Input ("):
-                    cable = index
-        return {"inputs": inputs, "outputs": outputs, "cable": cable}
+                if is_standard_cable(info) and info["description"].upper() == "CABLE INPUT":
+                    cable_outputs.append({**entry, "virtual": True})
+                elif not is_cable_endpoint(info):
+                    outputs.append(entry)
+        # A single standard stereo pair is unambiguous. The 16-channel render
+        # endpoint remains excluded even when its friendly name was edited.
+        virtual_microphone = cable_inputs[0] if len(cable_inputs) == 1 else None
+        cable = cable_outputs[0]["id"] if virtual_microphone and len(cable_outputs) == 1 else None
+        try:
+            defaults = default_capture_endpoints()
+        except OSError:
+            log.warning("Could not query Windows default recording roles", exc_info=True)
+            defaults = {}
+        return {"inputs": inputs, "outputs": outputs + cable_outputs,
+                "cable": cable, "virtual_microphone": virtual_microphone,
+                "default_capture": defaults}
+
+    def test_virtual_microphone(self, cancelled):
+        from .loopback import test_cable
+
+        with com_apartment():
+            devices = self._devices()
+            if devices["cable"] is None:
+                raise ValueError("未找到可用的虚拟麦克风，请启用 VB-CABLE 后刷新设备。")
+            return test_cable(devices["cable"], devices["virtual_microphone"]["id"], cancelled)
 
     def _validate(self, device, kind):
         if type(device) is not int or device < 0:

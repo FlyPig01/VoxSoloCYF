@@ -8,6 +8,13 @@ Canvas {
     implicitHeight: 20
     onStrokeChanged: requestPaint()
     onKindChanged: requestPaint()
+    Glyph {
+        anchors.fill: parent
+        visible: icon.kind === 4
+        name: "settings"
+        stroke: icon.stroke
+        lineWidth: 1.4
+    }
     onPaint: {
         var c = getContext("2d");
         c.clearRect(0, 0, width, height);
@@ -25,13 +32,6 @@ Canvas {
             c.moveTo(10,10); c.lineTo(17,3); c.moveTo(12,3); c.lineTo(17,3); c.lineTo(17,8);
         } else if (kind === 3) {
             c.rect(3,3,5,5); c.rect(12,3,5,5); c.rect(3,12,5,5); c.rect(12,12,5,5);
-        } else {
-            c.arc(10,10,3,0,2*Math.PI);
-            for (var i=0;i<8;i++) {
-                var a=i*Math.PI/4;
-                c.moveTo(10+5*Math.cos(a),10+5*Math.sin(a));
-                c.lineTo(10+8*Math.cos(a),10+8*Math.sin(a));
-            }
         }
         c.stroke();
     }

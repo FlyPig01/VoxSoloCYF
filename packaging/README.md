@@ -21,13 +21,18 @@ Its output lives at `.work/phase1/frozen/rvc-smoke/`, outside the product's
 # Activate an already validated candidate; the app and worker must be closed.
 .\packaging\build-voxsolo.ps1 -Action Publish -Candidate '<printed staging path>'
 .\packaging\build-voxsolo.ps1 -Action Update -Candidate 'D:\release\VoxSoloCYF'
-.\packaging\build-voxsolo.ps1 -Action Rollback
 ```
 
 Build inputs are the existing `.venv`, `src/`, `ui/`, and the pinned RVC checkout
 and assets in `.work/phase1/rvc`. The script installs or downloads nothing.
 It fixes the product version to `0.1.0` unless `-ProductVersion` is supplied.
 The shared protocol's `VERSION` integer is parsed without importing the app.
+
+For local Mandarin recognition during calibration, install the backend dependencies
+from `locks/calibration-win-x64-py312.txt`. Pass `-CalibrationAssets` the directory
+that contains `model.int8.onnx` and `tokens.txt`. The build stages those two files
+under `models/calibration/paraformer` and packages the recognition runtime with
+the worker. [Paraformer model files](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-paraformer/paraformer-models.html)
 
 Before either analysis begins, the source, external UI, specs and custom hooks
 are copied to `build/voxsolo-release/snapshot`. Both programs and the final UI
@@ -50,7 +55,7 @@ is attempted. The archive helper also independently requires a matching passed
 release check in the manifest.
 
 The frontend uses a project hook for QtQml: only QtQml, QtQuick, Basic Controls,
-Layouts, Templates, Window, Shapes and their support modules are collected.
+Layouts, Templates, Window, Shapes, Dialogs and their support modules are collected.
 The stock hook collects all installed QML modules, which can pull in unrelated
 WebEngine and 3D libraries. Revisit this explicit import closure whenever the
 UI adds another Qt module or switches its control style.
@@ -64,18 +69,17 @@ default voice. Additional imported voice folders are also preserved. The root
 manifest records these as user models; it does not overwrite the user's model
 and index with a mixed pair from different releases.
 
-The installed directory is renamed to `dist/.rollback/` before activating the
-candidate. The new GUI's `--release-check` must successfully load the UI and
-handshake/enumerate the worker without opening audio. Failure restores the
-previous valid program release. A later explicit rollback carries the latest
-settings, recordings, and edited/imported voices back to that release. Only
-generations with a valid current-format manifest qualify for automatic
-rollback. The transaction journal is `dist/.voxsolo-release-state.json`.
+Before activation, the candidate must pass `--release-check`, loading the UI
+and handshaking/enumerating the worker without opening audio. Publication keeps
+the current `data/` directory and edited/imported voices, then permanently
+deletes the previous program files before moving the candidate into place. No
+program backup or rollback release is created. If the post-install probe fails,
+the new program remains installed and must be repaired or rebuilt.
 
-Preservation copies data into staging before switching directories, so staging,
-the live release and its retained backup need additional free disk space. A copy
-failure leaves the installed directory untouched. Old backups and failed
-candidates are retained for inspection, not deleted automatically.
+Preservation copies data into staging before switching directories, so the
+candidate and current release temporarily coexist during the update. A copy
+failure leaves the installed directory untouched. PyInstaller component output
+is deleted after copying into the candidate, and failed build staging is removed.
 
 The normal workflow produces the program directory and does not create a ZIP.
 For an explicitly requested archive, add `-Archive` to the build command.
@@ -85,14 +89,25 @@ For that optional archive, the ZIP size and checksum are measured separately in
 Unsigned executables are reported as unsigned, rather than represented as
 signed or guaranteed free of antivirus false positives.
 
-The current product does not create audition recordings. Updates and rollbacks
-still carry the existing `data/` directory forward, including recordings saved
-by older versions.
+Use `build-installer.ps1 -Bundle <verified staging path>` with Inno Setup 6.5 or
+later to produce the per-user installer in `dist/Installer`. Run this before
+activating the candidate so the installer packages the bundled voices only.
+The installer EXE and adjacent `.bin` file belong together. Inno installations
+without the Simplified Chinese translation can pass the official `.isl` file
+with `-LanguageFile`. The uninstaller sends the same-user shutdown request to
+the installed instance and checks the current Windows recording defaults. If
+VB-CABLE is a default input, the interactive uninstaller offers to open Windows
+recording settings or continue. Silent uninstall records the result in its log.
+Imported voices and settings stay in the installation folder, and the VB-CABLE
+driver is managed independently. [Inno Setup translations](https://jrsoftware.org/inno-setup/translations)
+
+The current product does not create audition recordings. Updates carry the
+existing `data/` directory forward, including recordings saved by older versions.
 
 `build-icon.py` renders the SVG master to the shared multi-resolution ICO.
 Its optional `--preview` contact sheet is excluded from the release.
 
-Run the filesystem-only upgrade/rollback tests with:
+Run the filesystem-only release update tests with:
 
 ```powershell
 .\.venv\Scripts\python.exe -B packaging\test_release_bundle.py

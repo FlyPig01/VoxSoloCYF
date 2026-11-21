@@ -304,7 +304,7 @@ def assert_stopped(root: Path) -> None:
     if isinstance(paths, str):
         paths = [paths]
     if any(path and Path(path).resolve().is_relative_to(root.resolve()) for path in paths):
-        raise RuntimeError("Close VoxSoloCYF and its audio worker before publishing or rolling back")
+        raise RuntimeError("Close VoxSoloCYF and its audio worker before publishing")
 
 
 def preserve_user_files(previous: Path, candidate: Path) -> list[str]:
@@ -391,72 +391,20 @@ def publish(candidate: Path, target: Path, *, probe=startup_probe) -> dict:
         raise ValueError("Release directories cannot be links")
     manifest = validate(candidate)
     assert_stopped(target)
-    backup = None
     if target.exists():
         validate(target, allow_voice_edits=True)
         preserved = preserve_user_files(target, candidate)
         record_preserved(candidate, preserved)
         validate(candidate)
-        old_id = read_json(target / "manifest.json")["build_id"]
-        backup = target.parent / ".rollback" / (PRODUCT + "-" + old_id + "-" + uuid.uuid4().hex[:6])
-        backup.parent.mkdir(parents=True, exist_ok=True)
-    state_path = target.parent / ".voxsolo-release-state.json"
-    state = dict(schema_version=1, target=str(target), candidate=str(candidate), backup=str(backup) if backup else None,
-                 build_id=manifest["build_id"], status="prepared", utc=utc())
-    write_json(state_path, state)
-    if backup:
-        os.replace(target, backup)
-    try:
-        os.replace(candidate, target)
-        state["status"] = "activated"
-        write_json(state_path, state)
-        probe(target)
-    except BaseException:
-        if target.exists():
-            failed = target.parent / ".failed" / (manifest["build_id"] + "-" + uuid.uuid4().hex[:6])
-            failed.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(target, failed)
-            state["failed"] = str(failed)
-        if backup and backup.exists():
-            os.replace(backup, target)
-        state["status"] = "reverted_after_failure"
-        write_json(state_path, state)
-        raise
-    state["status"] = "verified"
-    write_json(state_path, state)
-    return state
-
-
-def rollback(target: Path, *, probe=startup_probe) -> dict:
-    target = target.resolve()
-    assert_stopped(target)
-    state_path = target.parent / ".voxsolo-release-state.json"
-    state = read_json(state_path)
-    backup = Path(state.get("backup") or "").resolve()
-    allowed = (target.parent / ".rollback").resolve()
-    if not backup.is_relative_to(allowed) or not backup.is_dir():
-        raise RuntimeError("No previous program release is available for rollback")
-    validate(backup, allow_voice_edits=True)
+    for old_release in (target.parent / ".rollback", target.parent / ".failed"):
+        if old_release.exists():
+            shutil.rmtree(old_release)
+    (target.parent / ".voxsolo-release-state.json").unlink(missing_ok=True)
     if target.exists():
-        voices = preserve_user_files(target, backup)
-        record_preserved(backup, voices)
-    validate(backup)
-    failed = target.parent / ".failed" / (PRODUCT + "-" + uuid.uuid4().hex[:8])
-    failed.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        os.replace(target, failed)
-    try:
-        os.replace(backup, target)
-        probe(target)
-    except BaseException:
-        if target.exists():
-            os.replace(target, backup)
-        if failed.exists():
-            os.replace(failed, target)
-        raise
-    state.update(status="rolled_back", backup=str(failed), utc=utc(), build_id=read_json(target / "manifest.json")["build_id"])
-    write_json(state_path, state)
-    return state
+        shutil.rmtree(target)
+    os.replace(candidate, target)
+    probe(target)
+    return dict(target=str(target), build_id=manifest["build_id"], status="verified", utc=utc())
 
 
 def archive(root: Path, output: Path) -> dict:
@@ -524,7 +472,7 @@ $scanResult | ConvertTo-Json -Depth 6 -Compress
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "stage-models", "finalize", "validate", "publish", "update", "rollback", "archive", "security", "check"))
+    parser.add_argument("action", choices=("prepare", "stage-models", "finalize", "validate", "publish", "update", "archive", "security", "check"))
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--root", type=Path)
     parser.add_argument("--candidate", type=Path)
@@ -553,8 +501,6 @@ def main() -> None:
         if args.action == "update" and not target.exists():
             raise ValueError("Update requires an installed release")
         value = publish(args.candidate, target)
-    elif args.action == "rollback":
-        value = rollback(target)
     elif args.action == "security":
         value = record_security(args.candidate.resolve() if args.candidate else target, scan_defender=args.scan_defender)
     else:

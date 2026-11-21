@@ -1,9 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Independent inference/audio process; deliberately contains no Qt UI."""
 import os
+from importlib.util import find_spec
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 
 repo = Path(SPECPATH).resolve().parent
 source_root = Path(os.environ.get("VOXSOLO_SOURCE_ROOT", str(repo))).resolve()
@@ -19,6 +20,10 @@ hiddenimports = [
     "infer.module.models", "i18n.i18n", "configs.config",
     "tools.cuda_graph", "tools.file_io", "safetensors.torch",
 ]
+
+if find_spec("sherpa_onnx"):
+    binaries += collect_dynamic_libs("sherpa_onnx")
+    hiddenimports.append("sherpa_onnx.lib._sherpa_onnx")
 
 for package in ("librosa", "faiss", "soundfile", "sounddevice"):
     package_datas, package_binaries, package_imports = collect_all(package)

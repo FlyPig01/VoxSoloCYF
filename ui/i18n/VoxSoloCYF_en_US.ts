@@ -2,92 +2,205 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="zh_CN">
 <context>
-    <name>ConversionPage</name>
+    <name>CalibrationDialog</name>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="19"/>
-        <source>音频变声</source>
+        <location filename="../components/CalibrationDialog.qml" line="64"/>
+        <source>一键调整音色</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="20"/>
-        <source>把已有音频换成其他音色，再导出新文件。</source>
+        <location filename="../components/CalibrationDialog.qml" line="74"/>
+        <source>用平时聊天的语速读两句话，约 13 秒。软件会比较几种设置，再请你试听。</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="124"/>
+        <source>戴上耳机试听，选咬字清楚、听起来自然的一份。</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="148"/>
+        <source>试听 %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="155"/>
+        <source>播放中</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="155"/>
+        <source>播放</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="162"/>
+        <source>用这份</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="176"/>
+        <source>剩余 %1 秒</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="183"/>
+        <source>都不合适</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="183"/>
+        <source>取消</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="191"/>
+        <source>重新录音</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../components/CalibrationDialog.qml" line="191"/>
+        <source>开始录音</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ConversionPage</name>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="22"/>
+        <source>已导出 %1</source>
+        <translation>Exported %1</translation>
     </message>
     <message>
         <location filename="../pages/ConversionPage.qml" line="24"/>
-        <source>音频变声功能尚未开放。此功能处理已有录音，不会使用麦克风。</source>
-        <translation type="unfinished"></translation>
+        <source>正在准备音频和音色模型…</source>
+        <translation>Preparing the audio and voice…</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="36"/>
-        <location filename="../pages/ConversionPage.qml" line="65"/>
+        <location filename="../pages/ConversionPage.qml" line="26"/>
+        <source>正在变声 %1%</source>
+        <translation>Changing the voice (%1%)</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="28"/>
+        <source>正在取消…</source>
+        <translation>Cancelling…</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="30"/>
+        <source>已取消变声，可以重新开始。</source>
+        <translation>Voice conversion cancelled. You can start again.</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="38"/>
+        <source>音频文件 (*.wav *.flac *.ogg *.mp3)</source>
+        <translation>Audio files (*.wav *.flac *.ogg *.mp3)</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="45"/>
+        <source>导出变声音频</source>
+        <translation>Export converted audio</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="47"/>
+        <source>WAV 音频 (*.wav)</source>
+        <translation>WAV audio (*.wav)</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="58"/>
+        <source>音频变声</source>
+        <translation>Audio voice conversion</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="59"/>
+        <source>为本地音频更换音色，试听后导出 WAV。</source>
+        <translation>Change the voice in an audio file, preview the result, and export it as WAV.</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="64"/>
+        <source>连接声音引擎后可转换音频。</source>
+        <translation>Audio conversion will be available once the voice engine connects.</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="110"/>
+        <source>尚未选择音频</source>
+        <translation>No audio selected</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="120"/>
+        <source>更换文件</source>
+        <translation>Change file</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="136"/>
+        <source>音色</source>
+        <translation>Voice</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="148"/>
+        <source>变声音色</source>
+        <translation>Target voice</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="152"/>
+        <source>请选择音色</source>
+        <translation>Select a voice</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="179"/>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="227"/>
+        <source>对比试听</source>
+        <translation>Compare audio</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="227"/>
+        <source>试听</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="236"/>
+        <source>请在设置中选择耳机输出。</source>
+        <translation>Select your headphones in Settings to preview the audio.</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="248"/>
+        <source>停止原声</source>
+        <translation>Stop original</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="248"/>
+        <source>播放原声</source>
+        <translation>Play original</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="261"/>
+        <source>停止变声试听</source>
+        <translation>Stop converted audio</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="261"/>
+        <source>播放变声</source>
+        <translation>Play converted</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="276"/>
+        <source>导出 WAV</source>
+        <translation>Export WAV</translation>
+    </message>
+    <message>
+        <location filename="../pages/ConversionPage.qml" line="37"/>
+        <location filename="../pages/ConversionPage.qml" line="120"/>
         <source>选择音频</source>
-        <translation type="unfinished"></translation>
+        <translation>Choose audio</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="36"/>
-        <source>导入已有录音</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="37"/>
-        <source>选择音色</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="37"/>
-        <source>当前音色或其他音色</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="38"/>
-        <source>导出结果</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="38"/>
-        <source>另存为新音频文件</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="66"/>
-        <source>尚未选择文件</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="69"/>
-        <source>音色：%1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="69"/>
-        <source>p231 · 女声</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="71"/>
+        <location filename="../pages/ConversionPage.qml" line="187"/>
         <source>开始变声</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="84"/>
-        <source>变声记录</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="90"/>
-        <source>暂无音频</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="91"/>
-        <source>选择音频后，进度与导出结果会显示在这里。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="91"/>
-        <source>选择音频后，可查看变声进度并导出结果。</source>
-        <translation type="unfinished"></translation>
+        <translation>Convert audio</translation>
     </message>
 </context>
 <context>
@@ -109,153 +222,100 @@
 <context>
     <name>HomePage</name>
     <message>
-        <location filename="../pages/HomePage.qml" line="24"/>
-        <source>实时变声中，输出方式和耳机监听暂不可切换。停止后可修改。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="25"/>
-        <source>正在准备音色，完成或取消后可修改输出方式。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../pages/HomePage.qml" line="26"/>
-        <source>正在结束当前操作，稍后可修改输出方式。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="30"/>
-        <source>停止变声</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="31"/>
         <source>取消启动</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="32"/>
+        <location filename="../pages/HomePage.qml" line="27"/>
+        <location filename="../pages/HomePage.qml" line="247"/>
+        <source>停止输出</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/HomePage.qml" line="28"/>
         <source>正在取消启动</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="32"/>
+        <location filename="../pages/HomePage.qml" line="28"/>
         <source>正在停止</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="33"/>
+        <location filename="../pages/HomePage.qml" line="31"/>
         <source>设置设备</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="34"/>
+        <location filename="../pages/HomePage.qml" line="122"/>
+        <source>当前模型</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/HomePage.qml" line="239"/>
+        <source>切回原声</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/HomePage.qml" line="239"/>
+        <source>原声直通</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/HomePage.qml" line="254"/>
+        <source>一键调整音色</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/HomePage.qml" line="316"/>
+        <source>设置虚拟麦克风</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/HomePage.qml" line="29"/>
         <source>正在连接声音引擎</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="35"/>
-        <location filename="../pages/HomePage.qml" line="64"/>
+        <location filename="../pages/HomePage.qml" line="30"/>
+        <location filename="../pages/HomePage.qml" line="61"/>
         <source>重新连接</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="36"/>
+        <location filename="../pages/HomePage.qml" line="27"/>
+        <location filename="../pages/HomePage.qml" line="32"/>
         <source>开始变声</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="58"/>
+        <location filename="../pages/HomePage.qml" line="55"/>
         <source>首页</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="64"/>
+        <location filename="../pages/HomePage.qml" line="61"/>
         <source>检查设置</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="100"/>
-        <source>当前音色</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="105"/>
-        <source>音色库</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="122"/>
-        <source>变声输出</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="126"/>
-        <source>实时变声中</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="126"/>
-        <source>待机</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="224"/>
-        <source>输出</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="228"/>
-        <source>仅耳机</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="229"/>
-        <source>虚拟麦克风</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="238"/>
-        <source>耳机监听</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="242"/>
+        <location filename="../pages/HomePage.qml" line="276"/>
         <source>不监听</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="243"/>
+        <location filename="../pages/HomePage.qml" line="277"/>
         <source>监听</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="251"/>
-        <source>在 VRChat 的麦克风列表选择「CABLE Output（VB-Audio）」。</source>
+        <location filename="../pages/HomePage.qml" line="284"/>
+        <source>停止输出后可切换监听。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/HomePage.qml" line="281"/>
-        <source>未检测到 VB-CABLE</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="283"/>
-        <source>下载并解压驱动，以管理员身份运行安装程序，完成后重启电脑并刷新设备。安装可能改变 Windows 默认播放设备。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="291"/>
-        <source>官方安装说明</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="311"/>
-        <source>麦克风 → 耳机</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="318"/>
+        <location filename="../pages/HomePage.qml" line="316"/>
         <source>设备</source>
         <translation type="unfinished"></translation>
     </message>
@@ -295,16 +355,21 @@
     </message>
     <message>
         <location filename="../Main.qml" line="134"/>
+        <source>收进托盘</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../Main.qml" line="143"/>
         <source>声音在本机处理</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Main.qml" line="136"/>
+        <location filename="../Main.qml" line="145"/>
         <source>界面预览</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Main.qml" line="191"/>
+        <location filename="../Main.qml" line="200"/>
         <source>麦克风已开启</source>
         <translation type="unfinished"></translation>
     </message>
@@ -312,184 +377,221 @@
 <context>
     <name>SettingsPage</name>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="29"/>
+        <location filename="../pages/SettingsPage.qml" line="44"/>
         <source>设置</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="29"/>
+        <location filename="../pages/SettingsPage.qml" line="44"/>
         <source>设备、声音与软件偏好。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="46"/>
+        <location filename="../pages/SettingsPage.qml" line="61"/>
         <source>音频设备</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="48"/>
+        <location filename="../pages/SettingsPage.qml" line="63"/>
         <source>刷新设备</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="52"/>
+        <location filename="../pages/SettingsPage.qml" line="67"/>
         <source>麦克风</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="52"/>
+        <location filename="../pages/SettingsPage.qml" line="67"/>
         <source>请选择麦克风</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="53"/>
+        <location filename="../pages/SettingsPage.qml" line="68"/>
         <source>请选择耳机</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="53"/>
+        <location filename="../pages/SettingsPage.qml" line="68"/>
         <source>耳机输出</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="56"/>
-        <source>在 VRChat 的麦克风列表选择「CABLE Output（VB-Audio）」。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/SettingsPage.qml" line="73"/>
+        <location filename="../pages/SettingsPage.qml" line="187"/>
         <source>声音</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="56"/>
-        <source>尚未检测到虚拟麦克风，耳机输出仍可使用。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/SettingsPage.qml" line="61"/>
-        <source>实时变声时设备保持不变。停止变声后可切换麦克风或耳机。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/SettingsPage.qml" line="79"/>
+        <location filename="../pages/SettingsPage.qml" line="193"/>
         <source>变声音高</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="81"/>
+        <location filename="../pages/SettingsPage.qml" line="195"/>
         <source>0 保持原音高；正值升高，负值降低。12 个半音约为一个八度，不改变音量。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="97"/>
+        <location filename="../pages/SettingsPage.qml" line="211"/>
         <source>%1%2 半音</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="101"/>
+        <location filename="../pages/SettingsPage.qml" line="215"/>
         <source>快捷键</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="103"/>
+        <location filename="../pages/SettingsPage.qml" line="217"/>
         <source>尚未开放</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="116"/>
+        <location filename="../pages/SettingsPage.qml" line="230"/>
         <source>数据位置</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="120"/>
+        <location filename="../pages/SettingsPage.qml" line="234"/>
         <source>打开数据文件夹</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="134"/>
+        <location filename="../pages/SettingsPage.qml" line="247"/>
         <source>高级与诊断</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="143"/>
+        <location filename="../pages/SettingsPage.qml" line="253"/>
         <source>音频块长度</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="143"/>
+        <location filename="../pages/SettingsPage.qml" line="253"/>
         <source>较小的音频块响应更快，需要更充足的处理余量。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="151"/>
+        <location filename="../pages/SettingsPage.qml" line="261"/>
         <source>处理耗时（95% 的音频块）</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="152"/>
+        <location filename="../pages/SettingsPage.qml" line="262"/>
         <source>输出缺失帧</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="153"/>
+        <location filename="../pages/SettingsPage.qml" line="263"/>
         <source>输入/输出丢弃帧</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="151"/>
+        <location filename="../pages/SettingsPage.qml" line="261"/>
         <source>毫秒</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../pages/SettingsPage.qml" line="32"/>
+        <location filename="../pages/SettingsPage.qml" line="136"/>
+        <source>安装虚拟麦克风</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="36"/>
+        <source>将从 VB-Audio 下载驱动，校验签名后启动厂商安装程序。Windows 会请求管理员授权，安装后可能需要重启。</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="72"/>
+        <source>停止输出后可切换麦克风或耳机。</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="87"/>
+        <source>设置虚拟麦克风</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="101"/>
+        <source>复制设备名</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="119"/>
+        <source>虚拟麦克风是 Windows 的默认输入之一。退出后，跟随系统默认的应用可能收不到声音。</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="120"/>
         <location filename="../pages/SettingsPage.qml" line="152"/>
-        <location filename="../pages/SettingsPage.qml" line="153"/>
-        <location filename="../pages/SettingsPage.qml" line="154"/>
+        <source>打开录制设备</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="127"/>
+        <source>测试虚拟麦克风</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="144"/>
+        <source>应用音量混合器</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="163"/>
+        <source>正在使用这个虚拟麦克风的应用会收到测试音。</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../pages/SettingsPage.qml" line="262"/>
+        <location filename="../pages/SettingsPage.qml" line="263"/>
+        <location filename="../pages/SettingsPage.qml" line="264"/>
         <source>帧</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="154"/>
+        <location filename="../pages/SettingsPage.qml" line="264"/>
         <source>输入队列峰值</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="156"/>
+        <location filename="../pages/SettingsPage.qml" line="266"/>
         <source>这些数据统计变声引擎的分块处理和缓冲，不代表麦克风到游戏的总延迟。数据单位为帧，保留最近一次会话的数据。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="157"/>
+        <location filename="../pages/SettingsPage.qml" line="267"/>
         <source>输入</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="158"/>
+        <location filename="../pages/SettingsPage.qml" line="268"/>
         <source>输出</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="160"/>
+        <location filename="../pages/SettingsPage.qml" line="270"/>
         <source>导出诊断报告</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="161"/>
+        <location filename="../pages/SettingsPage.qml" line="271"/>
         <source>打开日志文件夹</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="172"/>
+        <location filename="../pages/SettingsPage.qml" line="282"/>
         <source>关于 VoxSoloCYF</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="172"/>
+        <location filename="../pages/SettingsPage.qml" line="282"/>
         <source>本地实时变声</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="174"/>
+        <location filename="../pages/SettingsPage.qml" line="284"/>
         <source>版本信息待连接</source>
         <translation type="unfinished"></translation>
     </message>
@@ -581,73 +683,48 @@
 <context>
     <name>VoicesPage</name>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="14"/>
+        <location filename="../pages/VoicesPage.qml" line="19"/>
         <source>音色库</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="14"/>
-        <source>管理已安装的音色。</source>
+        <location filename="../pages/VoicesPage.qml" line="20"/>
+        <source>选择实时变声使用的音色。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="16"/>
-        <source>已安装</source>
+        <location filename="../pages/VoicesPage.qml" line="25"/>
+        <source>正在导入…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="17"/>
-        <source>%1 个音色</source>
+        <location filename="../pages/VoicesPage.qml" line="34"/>
+        <source>停止变声后可以切换音色。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="31"/>
-        <source>p231 · 女声</source>
+        <location filename="../pages/VoicesPage.qml" line="104"/>
+        <source>当前音色</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="33"/>
-        <source>正在使用</source>
+        <location filename="../pages/VoicesPage.qml" line="114"/>
+        <source>使用</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="35"/>
-        <source>VCTK p231 · 可调整音高</source>
+        <location filename="../pages/VoicesPage.qml" line="115"/>
+        <source>使用 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="36"/>
-        <source>模型：Nekochu p231 · Apache-2.0</source>
+        <location filename="../pages/VoicesPage.qml" line="124"/>
+        <source>暂无可用音色</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../pages/VoicesPage.qml" line="36"/>
-        <source>语料：CSTR VCTK 0.92 · CC BY 4.0</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/VoicesPage.qml" line="46"/>
-        <source>导入其他音色</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/VoicesPage.qml" line="48"/>
+        <location filename="../pages/VoicesPage.qml" line="25"/>
         <source>导入音色</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/VoicesPage.qml" line="50"/>
-        <source>需要受支持的 RVC 音色权重（.pth），以及匹配的检索索引（.index，如该音色提供）。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/VoicesPage.qml" line="51"/>
-        <source>请选择来源明确、你有权使用的音色文件。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/VoicesPage.qml" line="51"/>
-        <source>音色导入尚未开放。当前可使用随软件附带的音色。</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

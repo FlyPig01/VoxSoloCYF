@@ -40,7 +40,7 @@ class ReleaseTransactions(unittest.TestCase):
         release.finalize(root, context)
         return root
 
-    def test_upgrade_preserves_data_customized_default_and_imported_voice_then_rollback(self):
+    def test_upgrade_preserves_data_and_customized_voices_without_backup(self):
         installed = self.bundle("VoxSoloCYF", "old")
         candidate = self.bundle("candidate", "new")
         release.write_json(installed / "data/settings.json", {"selected_input": "my-microphone"})
@@ -48,6 +48,8 @@ class ReleaseTransactions(unittest.TestCase):
         imported = installed / "models/voices/my-own-voice"
         imported.mkdir()
         (imported / "voice.pth").write_text("imported")
+        (self.root / ".rollback/old-release").mkdir(parents=True)
+        (self.root / ".failed/failed-release").mkdir(parents=True)
 
         release.publish(candidate, installed, probe=lambda _: None)
         self.assertEqual((installed / "VoxSoloCYF.exe").read_text(), "new-gui")
@@ -55,14 +57,12 @@ class ReleaseTransactions(unittest.TestCase):
         # Whole-folder preservation keeps the user's model paired with its old index.
         self.assertEqual((installed / "models/voices/p231/voice.index").read_text(), "old-default-index")
         self.assertEqual((installed / "models/voices/my-own-voice/voice.pth").read_text(), "imported")
-        release.write_json(installed / "data/settings.json", {"selected_input": "changed-after-upgrade"})
-        release.rollback(installed, probe=lambda _: None)
-        self.assertEqual((installed / "VoxSoloCYF.exe").read_text(), "old-gui")
-        self.assertEqual(release.read_json(installed / "data/settings.json")["selected_input"], "changed-after-upgrade")
-        self.assertEqual((installed / "models/voices/p231/voice.pth").read_text(), "my-customized-default")
+        self.assertFalse((self.root / ".rollback").exists())
+        self.assertFalse((self.root / ".failed").exists())
+        self.assertFalse((self.root / ".voxsolo-release-state.json").exists())
         release.validate(installed)
 
-    def test_failed_new_startup_restores_previous_program_and_settings(self):
+    def test_failed_post_publish_probe_does_not_create_backup(self):
         installed = self.bundle("VoxSoloCYF", "old")
         candidate = self.bundle("candidate", "new")
         release.write_json(installed / "data/settings.json", {"keep": True})
@@ -72,9 +72,10 @@ class ReleaseTransactions(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "fixture startup"):
             release.publish(candidate, installed, probe=fail)
-        self.assertEqual(release.validate(installed)["build_id"], "old")
+        self.assertEqual(release.validate(installed)["build_id"], "new")
         self.assertEqual(release.read_json(installed / "data/settings.json"), {"keep": True})
-        self.assertEqual(release.read_json(self.root / ".voxsolo-release-state.json")["status"], "reverted_after_failure")
+        self.assertFalse((self.root / ".rollback").exists())
+        self.assertFalse((self.root / ".failed").exists())
 
     def test_mismatched_worker_and_escaping_paths_are_rejected_before_publish(self):
         installed = self.bundle("VoxSoloCYF", "old")
@@ -88,7 +89,7 @@ class ReleaseTransactions(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.inside(candidate, "C:/outside.exe")
 
-    def test_activation_rename_failure_restores_previous_directory(self):
+    def test_activation_rename_failure_does_not_create_backup(self):
         installed = self.bundle("VoxSoloCYF", "old")
         candidate = self.bundle("candidate", "new")
         replace = release.os.replace
@@ -101,10 +102,12 @@ class ReleaseTransactions(unittest.TestCase):
         with mock.patch.object(release.os, "replace", side_effect=interrupted):
             with self.assertRaisesRegex(OSError, "filesystem interruption"):
                 release.publish(candidate, installed, probe=lambda _: None)
-        self.assertEqual(release.validate(installed)["build_id"], "old")
+        self.assertFalse(installed.exists())
         self.assertTrue(candidate.is_dir())
+        self.assertFalse((self.root / ".rollback").exists())
+        self.assertFalse((self.root / ".failed").exists())
 
-    def test_unversioned_install_is_not_treated_as_automatic_rollback_generation(self):
+    def test_unversioned_install_is_rejected_before_replacement(self):
         installed = self.bundle("VoxSoloCYF", "legacy")
         candidate = self.bundle("candidate", "new")
         (installed / "manifest.json").unlink()

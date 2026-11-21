@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import "../components"
 import "../theme" as T
@@ -9,87 +11,277 @@ Item {
     id: page
     objectName: "conversionPage"
     required property var vm
-    readonly property bool available: vm.capabilities !== undefined && vm.capabilities.file_conversion === true
+    readonly property bool available: vm.capabilities.file_conversion === true
+    readonly property var conversion: vm.fileConversion || ({})
+    readonly property string phase: conversion.phase || "empty"
+
+    function phaseText() {
+        if (page.conversion.error)
+            return page.conversion.error;
+        if (page.conversion.savedName)
+            return qsTr("已导出 %1").arg(page.conversion.savedName);
+        if (page.phase === "loading")
+            return qsTr("正在准备音频和音色模型…");
+        if (page.phase === "converting")
+            return qsTr("正在变声 %1%").arg(Math.floor((page.conversion.progress || 0) * 100));
+        if (page.phase === "cancelling")
+            return qsTr("正在取消…");
+        if (page.phase === "cancelled")
+            return qsTr("已取消变声，可以重新开始。");
+        return "";
+    }
+
+    FileDialog {
+        id: openAudio
+        objectName: "conversionOpenDialog"
+        title: qsTr("选择音频")
+        nameFilters: [qsTr("音频文件 (*.wav *.flac *.ogg *.mp3)")]
+        onAccepted: page.vm.chooseConversionFile(selectedFile)
+    }
+
+    FileDialog {
+        id: saveAudio
+        objectName: "conversionSaveDialog"
+        title: qsTr("导出变声音频")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("WAV 音频 (*.wav)")]
+        defaultSuffix: "wav"
+        onAccepted: page.vm.exportConversionWav(selectedFile)
+    }
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 16
+        spacing: T.Theme.spaceMedium
+
         PageHeader {
             Layout.fillWidth: true
             title: qsTr("音频变声")
-            subtitle: qsTr("把已有音频换成其他音色，再导出新文件。")
+            subtitle: qsTr("为本地音频更换音色，试听后导出 WAV。")
         }
+
         StatusNotice {
             Layout.fillWidth: true
-            text: page.available ? "" : qsTr("音频变声功能尚未开放。此功能处理已有录音，不会使用麦克风。")
-            tone: "neutral"
+            text: page.available ? "" : qsTr("连接声音引擎后可转换音频。")
         }
-        Panel {
+
+        ScrollView {
+            id: scroll
             Layout.fillWidth: true
-            implicitHeight: page.available ? 158 : 126
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 20
-                spacing: 13
-                Repeater {
-                    model: [
-                        {icon:"fileAudio", title:qsTr("选择音频"), note:qsTr("导入已有录音")},
-                        {icon:"wave", title:qsTr("选择音色"), note:qsTr("当前音色或其他音色")},
-                        {icon:"download", title:qsTr("导出结果"), note:qsTr("另存为新音频文件")}
-                    ]
-                    delegate: RowLayout {
-                        id: conversionStep
-                        required property int index
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 11
-                        Glyph { name: conversionStep.modelData.icon; stroke: T.Theme.accent; width: 23; height: 23 }
-                        ColumnLayout {
-                            spacing: 4
-                            Text { text: conversionStep.modelData.title; color: T.Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
-                            Text { text: conversionStep.modelData.note; color: T.Theme.secondary; font.pixelSize: 10; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Layout.fillHeight: true
+            visible: page.available
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+            ColumnLayout {
+                width: scroll.availableWidth
+                spacing: T.Theme.spaceMedium
+
+                Panel {
+                    Layout.fillWidth: true
+                    implicitHeight: fileOptions.implicitHeight + 2 * T.Theme.spaceLarge
+
+                    ColumnLayout {
+                        id: fileOptions
+                        anchors.fill: parent
+                        anchors.margins: T.Theme.spaceLarge
+                        spacing: T.Theme.spaceMedium
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: T.Theme.spaceMedium
+
+                            Rectangle {
+                                Layout.preferredWidth: 48
+                                Layout.preferredHeight: 48
+                                radius: T.Theme.radiusSmall
+                                color: T.Theme.accentTint
+                                Glyph {
+                                    anchors.centerIn: parent
+                                    width: 24
+                                    height: 24
+                                    name: "fileAudio"
+                                    stroke: T.Theme.accent
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: page.conversion.fileName || qsTr("尚未选择音频")
+                                textFormat: Text.PlainText
+                                color: T.Theme.text
+                                font.pixelSize: T.Theme.fontSection
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideMiddle
+                            }
+
+                            StudioButton {
+                                objectName: "chooseConversionFile"
+                                text: page.conversion.fileName ? qsTr("更换文件") : qsTr("选择音频")
+                                enabled: page.conversion.canChoose === true
+                                onClicked: openAudio.open()
+                            }
                         }
-                        Rectangle { visible: conversionStep.index < 2; Layout.preferredWidth: 1; Layout.fillHeight: true; color: T.Theme.border }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 1
+                            color: T.Theme.border
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: T.Theme.spaceSmall
+
+                            SectionLabel { text: qsTr("音色") }
+                            ComboBox {
+                                id: voiceSelect
+                                objectName: "conversionVoice"
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: 285
+                                Layout.preferredHeight: 42
+                                model: page.vm.voices
+                                textRole: "name"
+                                valueRole: "id"
+                                currentIndex: indexOfValue(page.conversion.voiceId || "")
+                                enabled: page.conversion.canChoose === true && count > 0
+                                Accessible.name: qsTr("变声音色")
+                                font.family: T.Theme.fontFamily
+                                font.pixelSize: T.Theme.fontBody
+                                contentItem: Text {
+                                    text: voiceSelect.currentIndex < 0 ? qsTr("请选择音色") : voiceSelect.displayText
+                                    textFormat: Text.PlainText
+                                    leftPadding: 12
+                                    rightPadding: 32
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                    color: voiceSelect.enabled ? T.Theme.text : T.Theme.secondary
+                                    font: voiceSelect.font
+                                }
+                                indicator: Glyph {
+                                    x: voiceSelect.width - 27
+                                    y: (voiceSelect.height - height) / 2
+                                    width: 17
+                                    height: 17
+                                    name: "chevronDown"
+                                    stroke: T.Theme.secondary
+                                }
+                                background: Rectangle {
+                                    color: voiceSelect.enabled ? T.Theme.surface : T.Theme.subtle
+                                    radius: T.Theme.radiusSmall
+                                    border.color: voiceSelect.visualFocus ? T.Theme.accent : T.Theme.strongBorder
+                                }
+                                onActivated: page.vm.setFileConversionVoice(currentValue)
+                            }
+                            Item { Layout.fillWidth: true }
+                            StudioButton {
+                                objectName: "cancelConversion"
+                                text: qsTr("取消")
+                                iconName: "cancel"
+                                visible: page.conversion.canCancel === true || page.phase === "cancelling"
+                                enabled: page.conversion.canCancel === true
+                                onClicked: page.vm.cancelFileConversion()
+                            }
+                            StudioButton {
+                                objectName: "startConversion"
+                                text: qsTr("开始变声")
+                                iconName: "play"
+                                tone: "primary"
+                                visible: page.conversion.canCancel !== true && page.phase !== "cancelling"
+                                enabled: page.conversion.canConvert === true
+                                onClicked: page.vm.startFileConversion(page.conversion.voiceId || "")
+                            }
+                        }
+
+                        ProgressBar {
+                            Layout.fillWidth: true
+                            visible: ["loading", "converting", "cancelling"].includes(page.phase)
+                            from: 0
+                            to: 1
+                            value: page.conversion.progress || 0
+                            indeterminate: page.phase !== "converting" || value <= 0
+                            palette.highlight: T.Theme.accent
+                        }
                     }
                 }
-            }
-        }
-        Panel {
-            visible: page.available
-            Layout.fillWidth: true
-            implicitHeight: 156
-            ColumnLayout {
-                anchors.fill: parent; anchors.margins: 20; spacing: 14
-                RowLayout {
-                    StudioButton { text: qsTr("选择音频"); iconName: "fileAudio"; enabled: page.available; onClicked: { if (page.vm.selectConversionFile !== undefined) page.vm.selectConversionFile(); } }
-                    Text { text: qsTr("尚未选择文件"); color: T.Theme.secondary; font.pixelSize: T.Theme.fontLabel; Layout.fillWidth: true; elide: Text.ElideMiddle }
-                }
-                RowLayout {
-                    Text { text: qsTr("音色：%1").arg(page.vm.voiceName !== undefined ? page.vm.voiceName : qsTr("p231 · 女声")); color: T.Theme.secondary; font.pixelSize: T.Theme.fontLabel; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                    Item { Layout.fillWidth: true }
-                    StudioButton { text: qsTr("开始变声"); iconName: "play"; tone: "primary"; enabled: page.available }
-                }
-            }
-        }
-        Panel {
-            Layout.fillWidth: true
-            implicitHeight: 172
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 16
-                spacing: 4
-                RowLayout {
-                    Glyph { name: "fileAudio"; stroke: T.Theme.secondary; width: 17; height: 17 }
-                    Text { text: qsTr("变声记录"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody; font.weight: Font.DemiBold }
-                    Item { Layout.fillWidth: true }
-                }
-                EmptyState {
+
+                StatusNotice {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    title: qsTr("暂无音频")
-                    description: page.available ? qsTr("选择音频后，进度与导出结果会显示在这里。") : qsTr("选择音频后，可查看变声进度并导出结果。")
-                    symbol: "—"
+                    text: page.phaseText()
+                    tone: page.conversion.error ? "error" : "neutral"
+                }
+
+                Panel {
+                    Layout.fillWidth: true
+                    implicitHeight: resultActions.implicitHeight + 2 * T.Theme.spaceLarge
+                    visible: page.phase === "ready" || page.conversion.canPlayOriginal === true
+                             || page.conversion.canStopPlayback === true
+
+                    ColumnLayout {
+                        id: resultActions
+                        anchors.fill: parent
+                        anchors.margins: T.Theme.spaceLarge
+                        spacing: T.Theme.spaceSmall
+
+                        Text {
+                            text: page.phase === "ready" ? qsTr("对比试听") : qsTr("试听")
+                            color: T.Theme.text
+                            font.pixelSize: T.Theme.fontSection
+                            font.weight: Font.DemiBold
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: page.vm.outputDevice < 0
+                            text: qsTr("请在设置中选择耳机输出。")
+                            color: T.Theme.secondary
+                            font.pixelSize: T.Theme.fontBody
+                            wrapMode: Text.Wrap
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: T.Theme.spaceSmall
+
+                            StudioButton {
+                                objectName: "playOriginalConversion"
+                                text: page.conversion.playing === "original" ? qsTr("停止原声") : qsTr("播放原声")
+                                iconName: page.conversion.playing === "original" ? "stop" : "headphones"
+                                enabled: page.conversion.playing === "original" ? page.conversion.canStopPlayback === true
+                                         : page.conversion.canPlayOriginal === true
+                                onClicked: {
+                                    if (page.conversion.playing === "original")
+                                        page.vm.stopConversionPlayback();
+                                    else
+                                        page.vm.playConversionAudio("original");
+                                }
+                            }
+                            StudioButton {
+                                objectName: "playConvertedConversion"
+                                text: page.conversion.playing === "converted" ? qsTr("停止变声试听") : qsTr("播放变声")
+                                iconName: page.conversion.playing === "converted" ? "stop" : "headphones"
+                                visible: page.phase === "ready" || page.conversion.playing === "converted"
+                                enabled: page.conversion.playing === "converted" ? page.conversion.canStopPlayback === true
+                                         : page.conversion.canPlayConverted === true
+                                onClicked: {
+                                    if (page.conversion.playing === "converted")
+                                        page.vm.stopConversionPlayback();
+                                    else
+                                        page.vm.playConversionAudio("converted");
+                                }
+                            }
+                            Item { Layout.fillWidth: true }
+                            StudioButton {
+                                objectName: "exportConversion"
+                                text: qsTr("导出 WAV")
+                                iconName: "download"
+                                tone: "primary"
+                                visible: page.phase === "ready"
+                                enabled: page.conversion.canExport === true
+                                onClicked: saveAudio.open()
+                            }
+                        }
+                    }
                 }
             }
         }

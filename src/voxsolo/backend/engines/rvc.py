@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from numbers import Real
 import os
 from pathlib import Path
 import subprocess
@@ -18,6 +19,8 @@ import time
 import traceback
 from types import SimpleNamespace
 from typing import Any, Callable
+
+from voxsolo.backend.voice_checkpoint import WeightsOnlyTorch, read_checkpoint
 
 
 UPSTREAM_REVISION = "8f2fdbf483955f924b4c87ab34919170d0b704ed"
@@ -86,13 +89,14 @@ class RvcEngine:
 
     process accepts exactly block_frames mono float32 samples and returns an
     equally sized float32 array. It preserves history, pitch and overlap state.
+    Formant is a fixed shift in semitones using upstream RVC's compensation.
     io_sample_rate=None is reserved for the original model-rate file smoke tool.
     The default public stream rate is 48000; no device negotiation occurs here.
     """
 
     def __init__(
         self, assets_root: Path, model: Path, index: Path | None, *, block_ms: int,
-        pitch: int = 0, index_rate: float = 0.3, context_ms: int = 1000,
+        pitch: int = 0, formant: float = 0.0, index_rate: float = 0.3, context_ms: int = 1000,
         crossfade_ms: int = 40, device: int = 0, fp32: bool = False,
         cuda_graph: bool = False, upstream_root: Path | None = None,
         allow_no_f0: bool = False, io_sample_rate: int | None = 48000,
@@ -106,6 +110,10 @@ class RvcEngine:
         self.index_rate, self.pitch, self.fp32 = index_rate, pitch, fp32
         self.diagnostics = diagnostics if diagnostics is not None else {}
         self.diagnostics.setdefault("setup_ms", {})
+        if isinstance(formant, bool) or not isinstance(formant, Real) or not -2 <= formant <= 2:
+            raise ValueError("Formant must be a finite number within [-2, 2] semitones.")
+        self.formant = float(formant)
+        self.diagnostics["formant"] = self.formant
         self.exception_audit = TracebackAudit()
         self.index_audit: IndexAudit | None = None
         for name, value, lower, upper in (("block_ms", block_ms, 20, 1000),
@@ -175,7 +183,7 @@ class RvcEngine:
         self.diagnostics["upstream_swallowed_exceptions"] = self.exception_audit.errors
         self.diagnostics["environment"]["faiss"] = getattr(engine.faiss, "__version__", "unknown")
         self.converter = self._measure(
-            "model_load", lambda: engine.RVC(pitch, 0.0, str(self.model_path), str(self.index_path or ""),
+            "model_load", lambda: engine.RVC(pitch, self.formant, str(self.model_path), str(self.index_path or ""),
                                              index_rate, SimpleNamespace(device=self.device, is_half=not fp32)),
             synchronize=True,
         )
@@ -239,20 +247,9 @@ class RvcEngine:
             expected = P231_MODEL_SHA256
         if expected and digest.lower() != expected.lower():
             raise RuntimeError("Model SHA256 does not match the trusted checkpoint.")
-        checkpoint = self.torch.load(str(self.model_path), map_location="cpu", weights_only=True)
-        if not isinstance(checkpoint, dict) or "weight" not in checkpoint or "config" not in checkpoint:
-            raise ValueError("Expected an exported inference model, not a training checkpoint.")
-        version, f0 = checkpoint.get("version", "v1"), int(checkpoint.get("f0", 1))
-        shape = list(checkpoint["weight"]["enc_p.emb_phone.weight"].shape)
-        rate = int(checkpoint["config"][-1])
-        if version != "v2" or len(shape) != 2 or shape[1] != 768:
-            raise ValueError(f"Expected standard RVC v2 / 768 features, got {version}, {shape}.")
-        if f0 not in (0, 1) or (not f0 and not allow_no_f0):
-            raise ValueError("An F0-guided model is required unless allow_no_f0 is explicit.")
-        if rate not in (32000, 40000, 48000):
-            raise ValueError(f"Unsupported standard model sample rate: {rate}.")
-        return {"sha256": digest, "bytes": self.model_path.stat().st_size, "version": version,
-                "f0": bool(f0), "feature_shape": shape, "sample_rate": rate, "checksum_pinned": bool(expected)}
+        _, metadata = read_checkpoint(self.model_path, self.torch, allow_no_f0=allow_no_f0)
+        return {"sha256": digest, "bytes": self.model_path.stat().st_size,
+                **metadata, "checksum_pinned": bool(expected)}
 
     def _import_upstream(self) -> Any:
         from i18n import i18n as language
@@ -268,6 +265,7 @@ class RvcEngine:
         from tools import cuda_graph
         hubert.HUBERT_MODEL_PATH = self.assets_root / "hubert_base"
         from infer import rtrvc
+        rtrvc.torch = WeightsOnlyTorch(self.torch)
         rtrvc.traceback = self.exception_audit
         self.graph, self.rmvpe_module = cuda_graph, rmvpe
         return rtrvc
@@ -327,7 +325,7 @@ class RvcEngine:
             converted = self.converter.infer(self.history16, self.block16, self.skip_head, self.return_length, "rmvpe")
             if len(self.exception_audit.errors) != before_errors:
                 raise RuntimeError("Upstream swallowed a conversion exception; inspect the audit.")
-            if self.index_audit is not None and self.index_audit.successes != before_search + 1:
+            if self.index_rate > 0 and self.index_audit.successes != before_search + 1:
                 raise RuntimeError("Retrieval did not perform exactly one successful real FAISS query.")
             if not torch.is_tensor(converted) or converted.device != self.device:
                 raise RuntimeError("Upstream inference did not return a CUDA tensor.")
@@ -352,6 +350,20 @@ class RvcEngine:
             raise ValueError("Pitch must be an integer within [-48, 48] semitones.")
         self.pitch = pitch
         self.converter.change_key(pitch)
+
+    def configure_calibration(self, *, pitch, index_rate, formant, context_ms):
+        """Change trial parameters while keeping the verified model and index loaded."""
+        self.set_pitch(pitch)
+        if index_rate and self.index_audit is None:
+            raise ValueError("Calibration retrieval requires a loaded index")
+        # The upstream setter reloads the index when turning retrieval back on.
+        # Our checked IndexAudit wrapper and reconstructed vectors stay available.
+        self.index_rate = self.converter.index_rate = index_rate
+        self.formant = formant
+        self.converter.change_formant(formant)
+        if context_ms != self.context_ms:
+            self.context_ms = context_ms
+            self._prepare_stream()
 
     def synchronize(self) -> None:
         self.torch.cuda.synchronize(self.device)

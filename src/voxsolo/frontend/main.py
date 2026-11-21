@@ -17,10 +17,22 @@ def main() -> int:
     parser.add_argument("--preview-ui", action="store_true")
     parser.add_argument("--smoke-ui", action="store_true", help="Load QML without the worker, then exit with its status")
     parser.add_argument("--release-check", action="store_true", help="Verify the window, worker version and device enumeration")
+    parser.add_argument("--request-quit", action="store_true", help="Close the desktop instance in this app directory")
     parser.add_argument("--screenshot", type=Path, help="Save a window PNG; --smoke-ui exits after capture")
     args = parser.parse_args()
     root = (args.root or (Path(sys.executable).parent if getattr(sys, "frozen", False)
                           else Path(__file__).resolve().parents[3])).resolve()
+    if args.request_quit:
+        from PySide6.QtCore import QCoreApplication
+        from voxsolo.frontend.windows import LocalInstance
+
+        application = QCoreApplication([sys.argv[0]])
+        if not (root / "data").is_dir():
+            return 0
+        instance = LocalInstance(root)
+        result = instance.request_quit()
+        application.quit()
+        return 0 if result else 5
     inherited_temp = {name: os.environ.get(name, "") for name in ("TEMP", "TMP")}
     cache = root / "data" / "cache" / "gui"
     startup_error = None
@@ -41,6 +53,7 @@ def main() -> int:
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
     from voxsolo.frontend.bridge import StudioBridge
+    from voxsolo.frontend.strings import tr
     from voxsolo.frontend.windows import LocalInstance
 
     application = QApplication([sys.argv[0]])
@@ -82,10 +95,12 @@ def main() -> int:
             if not args.release_check:
                 QMessageBox.warning(None, "VoxSoloCYF", f"无法启动软件窗口。{error}")
             return 5
-        application.aboutToQuit.connect(instance.close)
     bridge = StudioBridge(root, preview=args.preview_ui or args.smoke_ui)
     bridge.inherited_temp = inherited_temp
     application.aboutToQuit.connect(bridge.shutdown)
+    if instance is not None:
+        instance.quitRequested.connect(application.quit)
+        application.aboutToQuit.connect(instance.close)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("studio", bridge)
     engine.addImportPath(str(root / "ui"))
@@ -107,11 +122,30 @@ def main() -> int:
     tray = None
     if not args.smoke_ui and not args.release_check and not args.preview_ui and QSystemTrayIcon.isSystemTrayAvailable():
         tray = QSystemTrayIcon(icon, application)
-        tray.setToolTip("VoxSoloCYF")
         tray_menu = QMenu()
-        tray_menu.addAction("打开 VoxSoloCYF", show_window)
-        tray_menu.addAction("退出", application.quit)
+        tray_menu.addAction(tr("打开 VoxSoloCYF"), show_window)
+        route = tray_menu.addAction(bridge.routeStatus)
+        route.setEnabled(False)
+        tray_menu.addSeparator()
+        converted = tray_menu.addAction(tr("开始变声"), bridge.useConverted)
+        raw = tray_menu.addAction(tr("原声直通"), bridge.useRaw)
+        stop = tray_menu.addAction(tr("停止输出"), bridge.stopOutput)
+        tray_menu.addSeparator()
+        tray_menu.addAction(tr("退出"), application.quit)
         tray.setContextMenu(tray_menu)
+
+        def update_tray():
+            status = bridge.routeStatus
+            tray.setToolTip(f"VoxSoloCYF · {status}")
+            route.setText(status)
+            converted.setEnabled(bridge.canUseConverted)
+            raw.setText(tr("切回原声") if bridge.routeSource == "converted" else tr("原声直通"))
+            raw.setEnabled(bridge.canUseRaw)
+            stop.setEnabled(bridge.canStop)
+
+        bridge.changed.connect(update_tray)
+        bridge.trayRequested.connect(window.hide)
+        bridge.enable_tray()
         tray.activated.connect(lambda reason: show_window() if reason in (
             QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
         tray.show()

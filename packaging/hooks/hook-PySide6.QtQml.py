@@ -16,6 +16,7 @@ imports = (
     "QtQuick", "QtQuick/Window", "QtQuick/Layouts", "QtQuick/Templates",
     "QtQuick/Controls", "QtQuick/Controls/impl",
     "QtQuick/Controls/Basic", "QtQuick/Controls/Basic/impl", "QtQuick/Shapes",
+    "QtQuick/Dialogs", "QtQuick/Dialogs/quickimpl",
 )
 qml_root = Path(pyside6_library_info.location["QmlImportsPath"])
 destination = PurePosixPath(pyside6_library_info.qt_rel_dir) / "qml"

@@ -2,18 +2,26 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+import sys
 
 
 @dataclass(frozen=True)
 class ModelFiles:
     base: Path
     voice: Path
-    index: Path
+    index: Path | None
+
+
+def packaged_model_root(root: Path) -> Path:
+    direct = root / "models"
+    if direct.is_dir() or getattr(sys, "frozen", False):
+        return direct
+    return root / "dist" / "VoxSoloCYF" / "models"
 
 
 def model_files(root: Path) -> ModelFiles:
-    packaged = root / "models"
-    if packaged.is_dir():
+    packaged = packaged_model_root(root)
+    if packaged.is_dir() or getattr(sys, "frozen", False):
         voice = packaged / "voices" / "p231"
         return ModelFiles(packaged / "base", voice / "voice.pth", voice / "voice.index")
     stage = root / ".work" / "phase1" / "rvc" / "assets"

@@ -113,7 +113,7 @@ def get_cable_capture():
 
 
 @contextmanager
-def worker_connection(bundle, executable):
+def worker_connection(bundle, executable, sample=SAMPLE):
     pipe = rf"\\.\pipe\voxsolo-{uuid.uuid4().hex}"
     token = secrets.token_bytes(32)
     if executable:
@@ -125,7 +125,7 @@ def worker_connection(bundle, executable):
     env.pop("PYTHONPATH", None)
     if not executable:
         env["PYTHONPATH"] = str(ROOT / "src")
-    process = subprocess.Popen(program + ["--root", str(bundle), "--pipe", pipe, "--test-input", str(SAMPLE)],
+    process = subprocess.Popen(program + ["--root", str(bundle), "--pipe", pipe, "--test-input", str(sample)],
                                cwd=ROOT / ".work", env=env)
     connection = None
     try:
@@ -191,7 +191,7 @@ def working_set(pid):
         kernel.CloseHandle(handle)
 
 
-def exercise(bundle, executable, lengths, seconds, output):
+def exercise(bundle, executable, lengths, seconds, output, sample=SAMPLE):
     output.mkdir(parents=True, exist_ok=True)
 
     def ignore(message):
@@ -207,7 +207,7 @@ def exercise(bundle, executable, lengths, seconds, output):
     def has_state(message, state):
         return message.get("event") == "status" and message["data"]["state"] == state
 
-    with worker_connection(bundle, executable) as (connection, process):
+    with worker_connection(bundle, executable, sample) as (connection, process):
         identity = expect_ok(connection, 3, "hello")
         # Windows venv launchers can remain as a tiny forwarding process while
         # the real Python worker runs in a child. Measure the connected worker,
@@ -294,11 +294,15 @@ def main():
     parser.add_argument("--source", action="store_true")
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--lengths", type=int, nargs="+", default=[250, 200, 160])
+    parser.add_argument("--fixture", type=Path, default=SAMPLE)
     args = parser.parse_args()
     bundle = ROOT if args.source else args.bundle.resolve()
     output = bundle / "data" / "reports"
     output.mkdir(parents=True, exist_ok=True)
-    results = exercise(bundle, not args.source, args.lengths, args.seconds, output)
+    sample = args.fixture.resolve()
+    if not sample.is_file():
+        parser.error(f"Speech fixture is missing: {sample}")
+    results = exercise(bundle, not args.source, args.lengths, args.seconds, output, sample)
     (output / "live-report.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Recommended block size: {results['recommended_block_ms']} ms", flush=True)
     return 0 if results["recommended_block_ms"] else 1

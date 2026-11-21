@@ -27,6 +27,9 @@ class FixtureAudio:
     def playback(self, device, produce):
         return self.physical.playback(device, produce)
 
+    def test_virtual_microphone(self, cancelled):
+        return self.physical.test_virtual_microphone(cancelled)
+
     @contextmanager
     def capture(self, device, consume):
         stop = Event()
