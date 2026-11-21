@@ -8,7 +8,6 @@ Item {
     id: page
     objectName: "settingsPage"
     required property var vm
-    property bool advanced: false
     readonly property bool adjustable: ["running", "preparing", "cancelling", "stopping", "loading"].indexOf(vm.state) < 0
     readonly property bool pitchAdjustable: ["idle", "error", "running"].indexOf(vm.state) >= 0
 
@@ -129,15 +128,11 @@ Item {
                         anchors.margins: 23
                         spacing: 21
                         RowLayout {
-                            RowLayout {
-                                Glyph { name: "settings"; stroke: T.Theme.accent; width: 18; height: 18 }
-                                Text { text: qsTr("高级与诊断"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody; font.weight: Font.DemiBold }
-                            }
+                            Glyph { name: "settings"; stroke: T.Theme.accent; width: 18; height: 18 }
+                            Text { text: qsTr("高级与诊断"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody; font.weight: Font.DemiBold }
                             Item { Layout.fillWidth: true }
-                            StudioButton { text: page.advanced ? qsTr("收起") : qsTr("展开"); iconName: page.advanced ? "chevronUp" : "chevronDown"; compact: true; tone: "subtle"; onClicked: page.advanced = !page.advanced }
                         }
                         ColumnLayout {
-                            visible: page.advanced
                             Layout.fillWidth: true; spacing: 20
                             RowLayout {
                                 ColumnLayout { spacing: T.Theme.spaceTight; Text { text: qsTr("音频块长度"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody } Text { text: qsTr("较小的音频块响应更快，需要更充足的处理余量。"); color: T.Theme.secondary; font.pixelSize: T.Theme.fontCaption; wrapMode: Text.Wrap; Layout.fillWidth: true } }

@@ -226,7 +226,7 @@
     </message>
     <message>
         <location filename="../pages/HomePage.qml" line="243"/>
-        <source>带监听</source>
+        <source>监听</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -409,16 +409,6 @@
     <message>
         <location filename="../pages/SettingsPage.qml" line="134"/>
         <source>高级与诊断</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/SettingsPage.qml" line="137"/>
-        <source>收起</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/SettingsPage.qml" line="137"/>
-        <source>展开</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

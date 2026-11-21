@@ -14,7 +14,7 @@
 ## 使用
 
 1. 双击 `dist/VoxSoloCYF/VoxSoloCYF.exe`。戴好耳机，在首页点击「开始变声」。若提示设置设备，选好麦克风和耳机再返回首页。
-2. 用于 VRChat 时，首页选「虚拟麦克风」，并按需选「带监听」。在 VRChat 的麦克风设备中选择 `CABLE Output`。虚拟麦克风使用 Windows 上已安装的 VB-CABLE。
+2. 用于 VRChat 时，首页选「虚拟麦克风」，并按需选「监听」。在 VRChat 的麦克风设备中选择 `CABLE Output`。虚拟麦克风使用 Windows 上已安装的 VB-CABLE。
 3. 输出方式和耳机监听在实时变声期间锁定。停止后可切换，避免界面设置与实际音频路由不一致。
 
 ## 开发与构建

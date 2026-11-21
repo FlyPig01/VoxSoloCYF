@@ -240,7 +240,7 @@ Item {
                             objectName: "monitorChoice"
                             Layout.fillWidth: true
                             options: [{key:"off",label:qsTr("不监听"),icon:"volumeOff"},
-                                      {key:"on",label:qsTr("带监听"),icon:"headphones"}]
+                                      {key:"on",label:qsTr("监听"),icon:"headphones"}]
                             selectedKey: page.vm.monitoring ? "on" : "off"
                             enabled: !page.routeLocked
                             onSelected: function(key) { page.vm.setMonitoring(key === "on"); }
