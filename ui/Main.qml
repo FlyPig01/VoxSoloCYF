@@ -20,7 +20,15 @@ ApplicationWindow {
     font.family: T.Theme.fontFamily
     property int page: 0
     property var appBridge: studio
+    property bool closeToTray: false
     readonly property bool running: appBridge.state === "running"
+
+    onClosing: function(event) {
+        if (window.closeToTray && window.appBridge.trayAvailable) {
+            event.accepted = false;
+            window.appBridge.hideToTray();
+        }
+    }
 
     Rectangle {
         id: sidebar
@@ -127,15 +135,6 @@ ApplicationWindow {
                 }
             }
             Item { Layout.fillHeight: true }
-            StudioButton {
-                objectName: "hideToTrayButton"
-                Layout.fillWidth: true
-                visible: window.appBridge.trayAvailable
-                text: qsTr("收进托盘")
-                compact: true
-                tone: "subtle"
-                onClicked: window.appBridge.hideToTray()
-            }
             Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border; Layout.bottomMargin: 10 }
             RowLayout {
                 spacing: 7

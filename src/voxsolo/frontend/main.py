@@ -99,7 +99,6 @@ def main() -> int:
     bridge.inherited_temp = inherited_temp
     application.aboutToQuit.connect(bridge.shutdown)
     if instance is not None:
-        instance.quitRequested.connect(application.quit)
         application.aboutToQuit.connect(instance.close)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("studio", bridge)
@@ -117,8 +116,13 @@ def main() -> int:
         window.raise_()
         window.requestActivate()
 
+    def exit_application():
+        window.setProperty("closeToTray", False)
+        application.quit()
+
     if instance is not None:
         instance.activated.connect(show_window)
+        instance.quitRequested.connect(exit_application)
     tray = None
     if not args.smoke_ui and not args.release_check and not args.preview_ui and QSystemTrayIcon.isSystemTrayAvailable():
         tray = QSystemTrayIcon(icon, application)
@@ -128,10 +132,9 @@ def main() -> int:
         route.setEnabled(False)
         tray_menu.addSeparator()
         converted = tray_menu.addAction(tr("开始变声"), bridge.useConverted)
-        raw = tray_menu.addAction(tr("原声直通"), bridge.useRaw)
         stop = tray_menu.addAction(tr("停止输出"), bridge.stopOutput)
         tray_menu.addSeparator()
-        tray_menu.addAction(tr("退出"), application.quit)
+        tray_menu.addAction(tr("退出"), exit_application)
         tray.setContextMenu(tray_menu)
 
         def update_tray():
@@ -139,13 +142,13 @@ def main() -> int:
             tray.setToolTip(f"VoxSoloCYF · {status}")
             route.setText(status)
             converted.setEnabled(bridge.canUseConverted)
-            raw.setText(tr("切回原声") if bridge.routeSource == "converted" else tr("原声直通"))
-            raw.setEnabled(bridge.canUseRaw)
             stop.setEnabled(bridge.canStop)
 
         bridge.changed.connect(update_tray)
         bridge.trayRequested.connect(window.hide)
         bridge.enable_tray()
+        window.setProperty("closeToTray", True)
+        application.commitDataRequest.connect(lambda _manager: window.setProperty("closeToTray", False))
         tray.activated.connect(lambda reason: show_window() if reason in (
             QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
         tray.show()

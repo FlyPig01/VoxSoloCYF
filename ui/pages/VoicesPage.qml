@@ -17,12 +17,12 @@ Item {
         PageHeader {
             Layout.fillWidth: true
             title: qsTr("音色库")
-            subtitle: qsTr("选择实时变声使用的音色。")
+            subtitle: qsTr("选择实时音色，或导入参考录音供音频变声使用。")
             StudioButton {
                 objectName: "importVoice"
                 visible: page.canImport
                 enabled: page.vm.canSelectVoice
-                text: page.vm.busyOperation === "import_voice" ? qsTr("正在导入…") : qsTr("导入音色")
+                text: page.vm.busyOperation === "import_voice" ? qsTr("正在导入…") : qsTr("导入参考录音")
                 iconName: "download"
                 onClicked: page.vm.importVoice()
             }
@@ -100,6 +100,12 @@ Item {
                                 }
                             }
                             Text {
+                                visible: !voiceCard.modelData.live && voiceCard.modelData.file
+                                text: qsTr("适用于音频变声")
+                                color: T.Theme.secondary
+                                font.pixelSize: T.Theme.fontLabel
+                            }
+                            Text {
                                 visible: voiceCard.selected
                                 text: qsTr("当前音色")
                                 color: T.Theme.accent
@@ -108,7 +114,7 @@ Item {
                             }
                             StudioButton {
                                 objectName: "voiceSelect-" + voiceCard.modelData.id
-                                visible: !voiceCard.selected
+                                visible: voiceCard.modelData.live && !voiceCard.selected
                                 enabled: page.vm.canSelectVoice
                                 compact: true
                                 text: qsTr("使用")

@@ -1,4 +1,4 @@
-"""Worker startup cancellation and persistent-engine regression checks."""
+"""Worker startup cancellation, live voice selection, and command routing."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,65 +6,67 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from voxsolo.backend.calibration_session import profile_key
 from voxsolo.backend.main import Worker, WorkerState
-from voxsolo.shared.paths import ModelFiles
-from voxsolo.shared.voices import Voice
+from voxsolo.backend.reference_voices import Voice
 
 
 class WorkerResponsivenessTests(unittest.TestCase):
     def setUp(self):
-        self.directory = TemporaryDirectory(prefix="voxsolo-worker-actions-")
-        self.addCleanup(self.directory.cleanup)
+        directory = TemporaryDirectory(prefix="voxsolo-worker-actions-")
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
         self.events = []
-        self.outbox_patch = mock.patch("voxsolo.backend.main.Outbox")
-        self.outbox_patch.start()
-        self.addCleanup(self.outbox_patch.stop)
+        outbox = mock.patch("voxsolo.backend.main.Outbox")
+        outbox.start()
+        self.addCleanup(outbox.stop)
         self.microphone = {"id": 1, "name": "Test microphone"}
-        audio = SimpleNamespace(devices=lambda: {"inputs": [self.microphone], "outputs": []})
-        self.worker = Worker(Path(self.directory.name), audio, mock.Mock())
+        audio = SimpleNamespace(devices=lambda: {
+            "inputs": [self.microphone], "outputs": [{"id": 2, "name": "CABLE Input", "virtual": True}], "cable": 2,
+        })
+        self.worker = Worker(self.root, audio, mock.Mock())
         self.worker.emit = lambda event, data: self.events.append((event, data))
+        self.start_args = {"input": 1, "output": 2, "monitor": None, "mode": "cable"}
 
-    def test_same_engine_is_warmed_once_and_new_block_is_warmed_once(self):
+    def voice(self, voice_id, *, live=True):
+        base = self.root / voice_id
+        return Voice(voice_id, voice_id, "Voice profile", "local", "source license",
+                     base / "reference.wav", base / "speaker.npy" if live else None)
+
+    def test_same_live_voice_reuses_model_and_resets_the_stream(self):
         first_engine = mock.Mock()
         second_engine = mock.Mock()
         engine_factory = mock.Mock(side_effect=[first_engine, second_engine])
-        files = ModelFiles(Path("base"), Path("voice.pth"), Path("voice.index"))
-        self.worker.voices = {"p231": Voice("p231", "p231", "baseline", "VCTK", "Apache-2.0",
-                                            files, "a" * 64, "b" * 64, 0.3)}
-        with mock.patch("voxsolo.backend.engines.rvc.RvcEngine", engine_factory):
-            self.assertIs(self.worker.get_engine(160, 0), first_engine)
-            self.assertIs(self.worker.get_engine(160, 3), first_engine)
-            self.assertIs(self.worker.get_engine(200, 3), second_engine)
+        first = self.voice("first")
+        second = self.voice("second")
+        self.worker.voices = {first.id: first, second.id: second}
+        with mock.patch("voxsolo.backend.engines.meanvc2.MeanVcEngine", engine_factory):
+            self.assertIs(self.worker.get_live_engine(first.id), first_engine)
+            self.assertIs(self.worker.get_live_engine(first.id), first_engine)
+            self.assertIs(self.worker.get_live_engine(second.id), second_engine)
 
         self.assertEqual(engine_factory.call_count, 2)
-        first_engine.warmup.assert_called_once_with()
-        second_engine.warmup.assert_called_once_with()
-        first_engine.reset.assert_called_once_with()
-        second_engine.reset.assert_not_called()
-        self.assertEqual(first_engine.set_pitch.call_args_list, [mock.call(0), mock.call(3)])
+        self.assertEqual(engine_factory.call_args_list[0].args[1], first.speaker)
+        self.assertEqual(engine_factory.call_args_list[1].args[1], second.speaker)
+        self.assertEqual(first_engine.warmup.call_count, 2)
+        self.assertEqual(first_engine.reset.call_count, 2)
+        second_engine.warmup.assert_called_once_with(self.worker.cancelled)
+        second_engine.reset.assert_called_once_with()
 
     def test_cancel_during_engine_load_does_not_open_audio_devices(self):
-        self.worker.validate_start = lambda _args: self.microphone
-        self.worker.get_voice = mock.Mock(return_value=SimpleNamespace(
-            id="p231", model_sha256="a" * 64, index_sha256="b" * 64))
-
-        def load_engine(_block, _pitch, _voice, *, profile):
+        def load_engine(_voice_id):
             self.worker.cancelled.set()
             return mock.Mock()
 
-        self.worker.get_engine = load_engine
-        arguments = {"input": 1, "output": 2, "monitor": None, "mode": "headphones",
-                     "pitch": 0, "block_ms": 160}
+        self.worker.get_live_engine = load_engine
         with mock.patch("voxsolo.backend.session.live.LiveSession") as live_session:
-            self.worker.live(arguments)
+            self.worker.live(self.start_args)
         live_session.assert_not_called()
         self.assertIsNone(self.worker.session)
 
     def test_stop_acknowledges_once_and_distinguishes_pending_start(self):
         self.worker.job = SimpleNamespace(is_alive=lambda: True)
         self.worker.active_operation = "start"
-        self.worker.current_state = "preparing"
+        self.worker.current_state = WorkerState.PREPARING
 
         self.worker.dispatch("stop", {})
         self.assertTrue(self.worker.cancelled.is_set())
@@ -75,40 +77,48 @@ class WorkerResponsivenessTests(unittest.TestCase):
         self.assertEqual(self.events[-1][1]["state"], "cancelling")
         self.assertEqual(self.worker.stop_requested_at, first_stop)
 
-        self.worker.current_state = "running"
+        self.worker.current_state = WorkerState.RUNNING
         self.worker.cancelled.clear()
         self.worker.dispatch("stop", {})
         self.assertEqual(self.events[-1][1]["state"], "stopping")
 
-    def test_start_does_not_reuse_a_different_preheated_voice(self):
-        for voice_id in ("dafeiyu", "maobailing"):
-            directory = Path(voice_id)
-            files = ModelFiles(Path("base"), directory / "voice.pth", directory / "voice.index")
-            voice = Voice(voice_id, voice_id, "女声", "local", "source license", files, "a" * 64, "b" * 64, 0)
-            if self.worker.voices is None:
-                self.worker.voices = {}
-            self.worker.voices[voice_id] = voice
+    def test_start_loads_selected_voice_after_preheating_another(self):
+        first = self.voice("first")
+        second = self.voice("second")
+        self.worker.voices = {first.id: first, second.id: second}
 
-        self.worker.validate_start = lambda _args: self.microphone
-        prepared, selected = mock.Mock(), mock.Mock()
-        args = {"input": 1, "output": 2, "mode": "headphones", "block_ms": 160, "pitch": 0}
+        prepared, selected = mock.Mock(block_ms=40), mock.Mock(block_ms=40)
         factory = mock.Mock(side_effect=[prepared, selected])
-        with mock.patch("voxsolo.backend.engines.rvc.RvcEngine", factory), \
-                mock.patch("voxsolo.backend.session.live.LiveSession") as live_session:
-            self.worker.warmup({**args, "voice_id": "dafeiyu"})
-            self.worker.live({**args, "voice_id": "maobailing"})
+        with (
+            mock.patch("voxsolo.backend.engines.meanvc2.MeanVcEngine", factory),
+            mock.patch("voxsolo.backend.session.live.LiveSession") as live_session,
+        ):
+            self.worker.warmup({"voice_id": first.id})
+            self.worker.live({**self.start_args, "voice_id": second.id})
 
         self.assertIs(live_session.call_args.args[1], selected)
-        self.assertEqual(self.worker.engine_voice.id, "maobailing")
-        self.assertEqual(factory.call_args.args, (Path("base"), Path("maobailing/voice.pth"), None))
-        self.assertEqual(factory.call_args.kwargs["index_rate"], 0)
-        self.assertEqual(factory.call_args.kwargs["expected_model_sha256"], "a" * 64)
+        self.assertEqual(self.worker.live_voice, second)
+        self.assertEqual(factory.call_args.args[1], second.speaker)
+        prepared.restore_threads.assert_called_once_with()
+        selected.restore_threads.assert_called_once_with()
         for operation in ("warmup", "start"):
             with self.assertRaisesRegex(ValueError, "所选音色不可用"):
-                self.worker.dispatch(operation, {**args, "voice_id": "../p231"})
+                self.worker.dispatch(operation, {**self.start_args, "voice_id": "../first"})
+
+    def test_reference_with_no_speaker_feature_does_not_open_the_microphone(self):
+        file_voice = self.voice("reference", live=False)
+        self.worker.voices = {file_voice.id: file_voice}
+        with (
+            mock.patch("voxsolo.backend.engines.meanvc2.MeanVcEngine") as constructor,
+            mock.patch("voxsolo.backend.session.live.LiveSession") as live_session,
+            self.assertRaisesRegex(ValueError, "选择支持实时变声的音色"),
+        ):
+            self.worker.live({**self.start_args, "voice_id": file_voice.id})
+        constructor.assert_not_called()
+        live_session.assert_not_called()
 
     def test_state_rejects_skipping_preparation_and_keeps_wire_value_as_string(self):
-        self.assertFalse(self.worker.status("running", "实时转换中"))
+        self.assertFalse(self.worker.status("running", "实时变声中"))
         self.assertIs(self.worker.current_state, WorkerState.IDLE)
         self.assertEqual(self.events, [])
 
@@ -117,53 +127,16 @@ class WorkerResponsivenessTests(unittest.TestCase):
         self.assertEqual(self.events[-1][1]["state"], "preparing")
         self.assertIsInstance(self.events[-1][1]["state"], str)
 
-    def test_removed_audition_commands_are_not_supported(self):
-        for operation in ("record", "play", "save"):
+    def test_retired_commands_are_not_supported(self):
+        for operation in ("record", "play", "save", "pitch", "calibrate", "calibration_retry",
+                          "calibration_play", "calibration_confirm", "calibration_discard", "calibration_reset"):
             with self.subTest(operation=operation), self.assertRaisesRegex(ValueError, "未知命令"):
                 self.worker.dispatch(operation, {})
 
-    def test_confirmed_calibration_reuses_voice_device_and_block_profile(self):
-        from voxsolo.backend.calibration import CalibrationCandidate, CalibrationConfig
-
-        files = ModelFiles(Path("base"), Path("voice.pth"), Path("voice.index"))
-        voice = Voice("p231", "p231", "baseline", "VCTK", "Apache-2.0", files, "a" * 64, "b" * 64, 0.3)
-        self.worker.voices = {"p231": voice}
-        self.worker.validate_start = lambda _args: self.microphone
-        key = profile_key(voice, self.microphone, 160)
-        chosen = CalibrationConfig(pitch=5, index_rate=0, formant=0.5, context_ms=2500)
-        self.worker.calibration_key = key
-        self.worker.calibration_candidates = {"1": CalibrationCandidate("1", chosen, object())}
-
-        self.assertFalse(self.worker.calibration_store.path.exists())
-        self.assertEqual(self.worker.dispatch("calibration_confirm", {"id": "1"})["config"]["pitch"], 5)
-        self.assertEqual(self.worker.calibration_store.confirmed(key), chosen)
-        self.assertEqual(self.worker.calibration_candidates, {})
-        self.assertNotIn("preview", self.worker.calibration_store.path.read_text(encoding="utf-8"))
-        self.assertIsNone(self.worker.calibration_store.confirmed(profile_key(voice, self.microphone, 200)))
-        self.assertIsNone(self.worker.calibration_store.confirmed(profile_key(voice, {"name": "Other"}, 160)))
-
-        args = {"input": 1, "output": 2, "mode": "headphones", "block_ms": 160, "pitch": 0}
-        with mock.patch("voxsolo.backend.engines.rvc.RvcEngine") as constructor, \
-                mock.patch("voxsolo.backend.session.live.LiveSession"):
-            self.worker.live(args)
-            self.assertEqual(constructor.call_args.kwargs["pitch"], 5)
-            self.assertEqual(constructor.call_args.kwargs["formant"], 0.5)
-            self.assertEqual(constructor.call_args.kwargs["index_rate"], 0)
-            self.assertEqual(constructor.call_args.kwargs["context_ms"], 2500)
-
-    def test_explicit_rejection_excludes_candidates_without_confirming_them(self):
-        from voxsolo.backend.calibration import CalibrationCandidate, CalibrationConfig
-
-        voice = SimpleNamespace(id="p231", model_sha256="a" * 64, index_sha256="b" * 64)
-        key = profile_key(voice, self.microphone, 160)
-        setting = CalibrationConfig(pitch=4, index_rate=0.3)
-        self.worker.calibration_key = key
-        self.worker.calibration_candidates = {"1": CalibrationCandidate("1", setting, object())}
-
-        self.worker.dispatch("calibration_discard", {"reject": True})
-        self.assertEqual(self.worker.calibration_store.excluded(key), (setting,))
-        self.assertIsNone(self.worker.calibration_store.confirmed(key))
-        self.assertEqual(self.worker.calibration_candidates, {})
+    def test_stop_without_active_job_leaves_the_worker_idle(self):
+        self.worker.dispatch("stop", {})
+        self.assertFalse(self.worker.cancelled.is_set())
+        self.assertIs(self.worker.current_state, WorkerState.IDLE)
 
 
 if __name__ == "__main__":

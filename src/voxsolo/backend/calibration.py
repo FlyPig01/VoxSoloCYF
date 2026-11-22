@@ -4,11 +4,15 @@ from dataclasses import dataclass, replace
 import logging
 from random import SystemRandom
 from time import perf_counter
+from typing import TYPE_CHECKING
 
 import numpy as np
 import parselmouth
 
 from .voice_quality import evaluate_voice
+
+if TYPE_CHECKING:
+    from .engines.pitch import DriftSettings, PitchMapping
 
 
 RATE = 48000
@@ -28,6 +32,9 @@ class CalibrationConfig:
     index_rate: float
     formant: float = 0
     context_ms: int = 1000
+    mapping: "PitchMapping | None" = None
+    drift: "DriftSettings | None" = None
+    target_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,14 +128,15 @@ def _contour_difference(source, candidate, alignment):
 def _preview(pcm, source):
     voiced = np.flatnonzero(source)
     start = max(0, int(voiced[0]) * 480 - RATE // 4)
-    clip = pcm[start:start + 5 * RATE].copy()
+    end = min(int(voiced[-1]) * 480 + RATE // 2, start + 12 * RATE)
+    clip = pcm[start:end].copy()
     rms = float(np.sqrt(np.mean(np.square(clip, dtype=np.float64))))
     if rms > 0:
         clip *= min(1 / (10 * rms), 0.95 / float(np.max(np.abs(clip))))
     return clip
 
 
-def _trial(config, clips, configure_engine, recognize, cancel, stage):
+def _trial(config, clips, configure_engine, recognize, cancel, stage, require_realtime):
     row = {"config": config, "stage": stage, "checks": [], "reasons": []}
     preview = None
     try:
@@ -154,7 +162,7 @@ def _trial(config, clips, configure_engine, recognize, cancel, stage):
             row[f"processing_p{percentile}_ms"] = round(float(np.percentile(timings, percentile)), 2)
         row["deadline_misses"] = sum(time >= engine.block_ms for time in timings)
         row["measured_blocks"] = len(timings)
-        if row["processing_p95_ms"] >= engine.block_ms * 0.8:
+        if require_realtime and row["processing_p95_ms"] >= engine.block_ms * 0.8:
             row["reasons"].append("processing_too_slow")
     except (OSError, ValueError, RuntimeError):
         log.exception("RVC calibration trial failed")
@@ -182,8 +190,8 @@ def _adjustments(row):
 
 
 def run_calibration(tuning, holdout, build_engine, *, pitch, index_rate, cancel,
-                    progress=None, recognize=None, excluded=(), quick=False):
-    """Return at most two technically viable previews, always pending user approval."""
+                    progress=None, recognize=None, excluded=(), quick=False, require_realtime=True):
+    """Return up to two independent previews, in ranked order for file conversion."""
     trials = []
     if not tuning or not holdout:
         return CalibrationResult("invalid_source", reasons=("source_missing_segments",))
@@ -210,8 +218,9 @@ def run_calibration(tuning, holdout, build_engine, *, pitch, index_rate, cancel,
                 if len(configs) == len(initial):
                     break
 
+        base = CalibrationConfig(pitch, index_rate)
         adjustment_limit = 1 if quick else 2
-        total = len(configs) + 2 * adjustment_limit + 2
+        total = len(configs) + 2 * adjustment_limit + (2 if require_realtime else 3)
         engine = None
 
         def reuse_engine(config):
@@ -224,7 +233,7 @@ def run_calibration(tuning, holdout, build_engine, *, pitch, index_rate, cancel,
 
         def trial(config, clips, stage):
             nonlocal engine
-            row, preview = _trial(config, clips, reuse_engine, recognize, cancel, stage)
+            row, preview = _trial(config, clips, reuse_engine, recognize, cancel, stage, require_realtime)
             if "conversion_failed" in row["reasons"]:
                 engine = None
             trials.append(row)
@@ -243,7 +252,11 @@ def run_calibration(tuning, holdout, build_engine, *, pitch, index_rate, cancel,
                         contenders.append(adjusted)
 
         finalists = sorted(contenders, key=lambda row: _rank(row, pitch))[:2]
-        candidates = []
+        if not require_realtime and all(row["config"] != base for row in finalists):
+            base_trial = next((row for row in contenders if row["config"] == base), None)
+            if base_trial is not None:
+                finalists.append(base_trial)
+        viable = []
         if finalists:
             held, reasons = _prepare(holdout, recognize, cancel)
             if reasons:
@@ -252,14 +265,24 @@ def run_calibration(tuning, holdout, build_engine, *, pitch, index_rate, cancel,
                 checked, preview = trial(row["config"], held, "holdout")
                 if checked["reasons"]:
                     continue
-                if candidates and np.allclose(candidates[0].preview, preview, atol=0.001, rtol=0.05):
-                    continue
-                candidates.append(CalibrationCandidate(str(len(candidates) + 1), checked["config"], preview))
+                viable.append((checked, preview))
+        if not require_realtime:
+            # The holdout measures how the trial carries over to other speech.
+            # Prefer the voice baseline when technical scores are equivalent.
+            viable.sort(key=lambda item: (_rank(item[0], pitch)[:3], item[0]["config"] != base))
+        candidates = []
+        for checked, preview in viable:
+            if candidates and np.allclose(candidates[0].preview, preview, atol=0.001, rtol=0.05):
+                continue
+            candidates.append(CalibrationCandidate(str(len(candidates) + 1), checked["config"], preview))
+            if len(candidates) == 2:
+                break
         _check_cancel(cancel)
         if progress:
             progress(len(trials), len(trials))
         reasons = tuple(dict.fromkeys(reason for row in trials for reason in row["reasons"]))
-        SystemRandom().shuffle(candidates)
+        if require_realtime:
+            SystemRandom().shuffle(candidates)
         anonymous = tuple(replace(candidate, id=str(i)) for i, candidate in enumerate(candidates, 1))
         return CalibrationResult("needs_listening" if candidates else "rejected", anonymous,
                                  () if candidates else reasons or ("no_new_settings",), tuple(trials))

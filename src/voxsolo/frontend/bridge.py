@@ -25,24 +25,13 @@ from voxsolo.shared.runtime_env import PYTHON_UTF8_ENV
 
 from .file_conversion import FILE_OPERATIONS, FileConversion
 from .transport import WorkerTransport
-from .strings import calibration_failure, tr, user_message
+from .strings import tr, user_message
 from .settings_store import SettingsStore
 from .windows import WorkerJob
 
 log = logging.getLogger("voxsolo.frontend")
 
-_DEFAULT_VOICE_ID = "p231"
-_DEFAULT_VOICE = {
-    "id": _DEFAULT_VOICE_ID,
-    "name": "VCTK p231",
-    "description": "女声 · RVC v2",
-    "source": "Nekochu p231 · CSTR VCTK 0.92",
-    "license": "Apache-2.0（模型） · CC BY 4.0（语料）",
-}
-_PREVIEW_CALIBRATION_PROMPTS = [
-    "下班后我想买瓶水，你也一起去吗？",
-    "雨要是下大了，我们就晚点出发吧。",
-]
+_DEFAULT_VOICE_ID = "ssb0009"
 
 
 class UiState(StrEnum):
@@ -103,40 +92,22 @@ class StudioBridge(QObject):
         self._tray_available = False
         self._input = -1
         self._output = -1
-        self._pitch = max(-12, min(12, self._integer_setting("pitch", 0)))
-        self._block = self._integer_setting("block_ms", 250)
-        self._supported_blocks = [250, 200, 160] if preview else []
-        if self._block not in (250, 200, 160):
-            self._block = 250
         self._monitor = self._settings.get("monitor") is True or self._settings.get("mode") == "headphones"
         self._state_machine = UiStateMachine(UiState.IDLE if preview else UiState.LOADING)
         self._message = tr("就绪") if preview else tr("正在连接声音引擎…")
         self._busy_operation = ""
-        self._route_source = "stopped"
-        self._route_phase = "stopped"
-        self._requested_source = ""
-        self._route_deadline = 0.0
         self._connected = False
         self._wire_connected = False
         self._devices_ready = preview
         self._capabilities = {
-            "calibration": True, "live_sources": True, "virtual_microphone_setup": True, "file_conversion": True,
+            "live_conversion": True, "virtual_microphone_setup": True, "file_conversion": True,
         } if preview else {}
+        self._engines = {"live": "MeanVC 2", "file": "Seed-VC v2"} if preview else {}
         self._file = FileConversion()
         self._file_preview_timer = QTimer(self, singleShot=True)
         self._file_preview_timer.timeout.connect(self._finish_file_preview)
-        self._calibration_prompts = list(_PREVIEW_CALIBRATION_PROMPTS) if preview else []
-        self._calibration_stage = "closed"
-        self._calibration_message = ""
-        self._calibration_prompt = ""
-        self._calibration_prompt_seconds = 0
-        self._calibration_progress = 0.0
-        self._calibration_choices: list[str] = []
-        self._calibration_playing = ""
-        self._calibration_preview_token = 0
-        self._voices = {_DEFAULT_VOICE_ID: _DEFAULT_VOICE}
-        self._voice_id = _DEFAULT_VOICE_ID
-        self._worker_has_voice_catalog = False
+        self._voices: dict[str, dict] = {}
+        self._voice_id = ""
         self._identity = None
         self._job = None
         self._session_id = ""
@@ -158,8 +129,6 @@ class StudioBridge(QObject):
         self._transport = None
         self._save_timer = QTimer(self, singleShot=True, interval=300)
         self._save_timer.timeout.connect(self._persist)
-        self._pitch_timer = QTimer(self, singleShot=True, interval=100)
-        self._pitch_timer.timeout.connect(self._send_pitch)
         self._deadline_timer = QTimer(self, interval=350)
         self._deadline_timer.timeout.connect(self._check_deadlines)
         self._deadline_timer.start()
@@ -172,6 +141,10 @@ class StudioBridge(QObject):
         self._preview_transition_timer = QTimer(self, singleShot=True)
         self._preview_transition_timer.timeout.connect(self._finish_preview_transition)
         if preview:
+            self._restore_voices({"voices": [
+                {"id": _DEFAULT_VOICE_ID, "name": tr("普通话女声 A"), "live": True, "file": True},
+                {"id": "ssb1711", "name": tr("普通话女声 B"), "live": True, "file": True},
+            ]})
             self._inputs = [{"id": 0, "name": "耳机麦克风 · USB Audio"},
                             {"id": 1, "name": "麦克风阵列 · Realtek Audio"}]
             self._outputs = [{"id": 2, "name": "耳机 · USB Audio"},
@@ -179,20 +152,16 @@ class StudioBridge(QObject):
             self._input, self._output, self._cable = 0, 2, 3
             self._virtual_microphone_name = "CABLE Output (VB-Audio Virtual Cable)"
 
-    def _integer_setting(self, key: str, default: int) -> int:
-        value = self._settings.get(key)
-        return value if type(value) is int else default
-
     def _persist(self) -> None:
         if self.preview or not self._devices_ready:
             return
         settings = {**self._settings, "schema": 1, "input": self._input, "output": self._output,
                     "input_name": self._device_name(self._inputs, self._input) or self._settings.get("input_name", ""),
                     "output_name": self._device_name(self._outputs, self._output) or self._settings.get("output_name", ""),
-                    "pitch": self._pitch, "block_ms": self._block,
                     "monitor": self._monitor}
-        settings.pop("mode", None)
-        if self._worker_has_voice_catalog and self._voice_id:
+        for legacy_key in ("mode", "pitch", "block_ms"):
+            settings.pop(legacy_key, None)
+        if self._voice_id:
             settings["voice_id"] = self._voice_id
         try:
             self._settings_store.write(settings)
@@ -205,8 +174,7 @@ class StudioBridge(QObject):
         return next((str(d["name"]) for d in devices if d["id"] == selected), "")
 
     def _restore_voices(self, result: dict, selected: str | None = None) -> None:
-        self._worker_has_voice_catalog = "voices" in result
-        catalog = result.get("voices", [_DEFAULT_VOICE])
+        catalog = result.get("voices", [])
         if not isinstance(catalog, list):
             catalog = []
         voices = {}
@@ -216,19 +184,28 @@ class StudioBridge(QObject):
             voice_id, name = entry.get("id"), entry.get("name")
             if not isinstance(voice_id, str) or not voice_id or not isinstance(name, str) or not name.strip():
                 continue
-            voices.setdefault(voice_id, {
+            voice = {
                 "id": voice_id, "name": name,
                 **{field: entry[field] for field in ("description", "source", "license")
                    if isinstance(entry.get(field), str)},
-            })
+            }
+            voice["live"] = entry.get("live", True) is True
+            voice["file"] = entry.get("file", True) is True
+            voices.setdefault(voice_id, voice)
         self._voices = voices
-        saved = selected or self._settings.get("voice_id")
-        if isinstance(saved, str) and saved in voices:
+        live = {voice_id for voice_id, voice in voices.items() if voice["live"]}
+        saved = self._voice_id or self._settings.get("voice_id")
+        if isinstance(selected, str) and selected in live:
+            self._voice_id = selected
+        elif isinstance(saved, str) and saved in live:
             self._voice_id = saved
-        elif _DEFAULT_VOICE_ID in voices:
+        elif _DEFAULT_VOICE_ID in live:
             self._voice_id = _DEFAULT_VOICE_ID
         else:
-            self._voice_id = next(iter(voices), "")
+            self._voice_id = next((voice_id for voice_id in voices if voice_id in live), "")
+        if selected and voices.get(selected, {}).get("file"):
+            self._file.voice_id = selected
+            self._file.reset_result()
         self.voicesChanged.emit()
 
     @property
@@ -403,14 +380,11 @@ class StudioBridge(QObject):
         self._connected = False
         self._wire_connected = False
         self._busy_operation = ""
-        self._reset_route()
         self._virtual_microphone_action = ""
         self._preview_timer.stop()
-        if self._file.operation or self._file.phase == "ready":
+        if self._file.operation or self._file.has_result:
             self._file.reset_result()
             self._file.fail(user_message(message))
-        if self._calibration_stage != "closed":
-            self._set_calibration_stage("failed", user_message(message))
         self._operation_deadline = 0.0
         self._pending.clear()
         self._retry_after = monotonic() + 1.0
@@ -430,8 +404,7 @@ class StudioBridge(QObject):
     def _check_deadlines(self) -> None:
         now = monotonic()
         expired = next((op for op, deadline in self._pending.values() if now >= deadline), None)
-        if (expired or (self._operation_deadline and now >= self._operation_deadline)
-                or (self._route_deadline and now >= self._route_deadline)):
+        if expired or (self._operation_deadline and now >= self._operation_deadline):
             self._on_failure("声音引擎响应超时，请重新连接后再试。")
 
     def _log_action_state_update(self, action: str, started_at: float) -> None:
@@ -474,12 +447,7 @@ class StudioBridge(QObject):
                 if self._state in ("idle", "error"):
                     if self._file.operation in FILE_OPERATIONS and previous_operation == self._file.operation:
                         self._file.fail(tr("操作已结束，请重试。"))
-                    self._reset_route()
                     self._virtual_microphone_action = ""
-                    if previous_operation == "calibration_play":
-                        self._calibration_playing = ""
-                    if self._calibration_stage == "cancelling" and previous_operation == "calibrate":
-                        self._set_calibration_stage("closed")
                 if self._busy_operation == "install_virtual_microphone":
                     # The interactive vendor setup can wait for a Windows dialog.
                     self._operation_deadline = 0.0
@@ -511,35 +479,23 @@ class StudioBridge(QObject):
                              data.get("stage"), data.get("elapsed_ms"))
                 if data.get("status") == "running" and data.get("message"):
                     if (self._file.operation in FILE_OPERATIONS and not self._file.stopping
-                            and data.get("stage") in ("file_read", "model_load", "warmup")):
-                        self._operation_deadline = monotonic() + 150
-                    if data.get("stage") == "calibration_search" and self._calibration_stage in ("recording", "processing"):
-                        self._operation_deadline = monotonic() + 365
-                        self._set_calibration_stage("processing", tr("正在比较不同的变声设置…"))
+                            and data.get("stage") in ("file_read", "model_load", "warmup", "file_convert")):
+                        timeout = 185 if data["stage"] in ("model_load", "file_convert") else 150
+                        self._operation_deadline = monotonic() + timeout
                     self._message = user_message(data["message"])
                     self.changed.emit()
             elif event == "error":
                 self._set_state(UiState.ERROR)
                 self._message = user_message(data.get("message", "声音处理失败。"))
-                self._reset_route()
                 if self._file.operation:
                     self._file.fail(self._message)
                 if self._virtual_microphone_action:
                     self._virtual_microphone_result = self._message
                     self._virtual_microphone_action = ""
-                if self._calibration_stage in ("recording", "processing"):
-                    self._set_calibration_stage("failed", self._message)
-                elif self._calibration_playing:
-                    self._calibration_playing = ""
-                    self._calibration_message = self._message
                 if self._busy_operation == "import_voice":
                     self._show_toast(self._message)
                 self._busy_operation = ""
                 self.changed.emit()
-            elif event in ("calibration_prompt", "calibration_progress", "calibration_result"):
-                self._on_calibration_event(event, data)
-            elif event == "route":
-                self._on_route_event(data)
             elif event == "file_conversion":
                 self._on_file_conversion_event(data)
             elif event == "virtual_microphone_test":
@@ -558,7 +514,7 @@ class StudioBridge(QObject):
             elif event == "voices_imported":
                 self._restore_voices(data, data.get("selected"))
                 self._save_timer.start()
-                self._show_toast("音色已导入并选中。")
+                self._show_toast(tr("音色已导入。"))
             return
         operation, _ = self._pending.pop(message.get("id"), ("", 0.0))
         if not operation:
@@ -567,22 +523,23 @@ class StudioBridge(QObject):
             error = user_message(message.get("error", "操作未能完成。"))
             if operation in ("hello", "list_devices"):
                 self._on_failure(error)
-            elif operation in ("calibrate", "calibration_play", "calibration_confirm", "calibration_discard"):
-                self._handle_calibration_failure(operation, error)
             elif operation in FILE_OPERATIONS:
                 if self._file.operation == operation:
                     self._file.fail(error)
                     self.changed.emit()
             elif operation == "stop" and self._file.operation and self._file.stopping:
                 self._on_failure(error)
-            elif operation == "stop" and self._calibration_stage == "cancelling":
-                self._set_calibration_stage("failed", error)
-            elif operation in ("start", "switch_source", "stop"):
+            elif operation in ("start", "stop"):
                 self._on_failure(error)
             elif operation in ("install_virtual_microphone", "test_virtual_microphone"):
                 self._virtual_microphone_action = ""
                 self._virtual_microphone_result = error
                 self.changed.emit()
+            elif operation == "import_voice" and self._busy_operation == operation:
+                self._busy_operation = ""
+                self._set_state(UiState.IDLE)
+                self._message = tr("就绪")
+                self._show_toast(error)
             else:
                 self._show_toast(error)
             return
@@ -592,17 +549,10 @@ class StudioBridge(QObject):
                     or result.get("product_version") != self._identity["product_version"]):
                 self._on_failure("软件组件版本不一致。请修复或重新安装软件。")
                 return
-            supported = result.get("supported_block_ms", [])
-            if not supported or any(type(value) is not int or value <= 0 for value in supported):
-                self._on_failure("声音引擎未返回可用的音频设置。")
-                return
-            self._supported_blocks = sorted(set(supported), reverse=True)
-            if self._block not in self._supported_blocks:
-                self._block = self._supported_blocks[0]
             capabilities = result.get("capabilities", {})
-            self._capabilities = {**capabilities, "voice_import": bool(capabilities.get("import_voice"))}
-            self._calibration_prompts = [prompt["text"] for prompt in result.get("calibration_prompts", [])
-                                         if isinstance(prompt, dict) and isinstance(prompt.get("text"), str)]
+            self._capabilities = dict(capabilities) if isinstance(capabilities, dict) else {}
+            engines = result.get("engines", {})
+            self._engines = dict(engines) if isinstance(engines, dict) else {}
             self._restore_voices(result)
             self._connected = True
             self._message = "正在检测音频设备…"
@@ -626,17 +576,10 @@ class StudioBridge(QObject):
             self._input = SettingsStore.restore_device(self._inputs, input_name)
             self._output = SettingsStore.restore_device(self._outputs, output_name)
             self._devices_ready = True
-            if "mode" in self._settings:
+            if any(key in self._settings for key in ("mode", "pitch", "block_ms")):
                 self._save_timer.start()
             log.info("session=%s Devices ready", self._session_id)
             self.changed.emit()
-        elif operation == "calibration_confirm":
-            self._set_calibration_stage("closed")
-            self._show_toast("已应用这份调整。")
-        elif operation == "calibration_discard":
-            self._set_calibration_stage("closed")
-        elif operation == "stop" and self._calibration_stage == "cancelling" and self._state in ("idle", "error"):
-            self._set_calibration_stage("closed")
 
     def _on_file_conversion_event(self, data: dict) -> None:
         job = self._file
@@ -648,13 +591,16 @@ class StudioBridge(QObject):
         elif job.operation == "convert_file":
             if phase in ("loading", "converting"):
                 if not job.stopping:
+                    if job.phase != phase:
+                        job.progress = 0.0
                     job.phase = phase
                     job.update_progress(data.get("progress"))
                     if not self.preview:
-                        self._operation_deadline = monotonic() + 150
-            elif phase in ("ready", "cancelled"):
-                job.phase = phase
-                job.progress = 1.0 if phase == "ready" else 0.0
+                        self._operation_deadline = monotonic() + (185 if phase == "converting" else 150)
+            elif phase == "ready":
+                self._finish_file_conversion()
+            elif phase == "cancelled":
+                job.restore_phase("cancelled")
                 job.end()
         elif job.operation == "play_file":
             if phase == "playing" and not job.stopping:
@@ -666,31 +612,19 @@ class StudioBridge(QObject):
             job.end()
         self.changed.emit()
 
+    def _finish_file_conversion(self) -> None:
+        job = self._file
+        job.has_result = True
+        job.restore_phase()
+        job.saved_name = ""
+        job.end()
+
     def _finish_file_preview(self) -> None:
         operation = self._file.operation
         if operation == "convert_file":
             self._on_file_conversion_event({"operation": operation, "phase": "ready"})
         elif operation == "play_file":
             self._on_file_conversion_event({"operation": operation, "phase": "stopped"})
-
-    def _reset_route(self) -> None:
-        self._route_source = self._route_phase = "stopped"
-        self._requested_source = ""
-        self._route_deadline = 0.0
-
-    def _on_route_event(self, data: dict) -> None:
-        source, phase = data.get("source"), data.get("phase")
-        if phase in ("stopped", "error"):
-            self._reset_route()
-        elif (self._state in ("preparing", "running") and self._busy_operation == "start"
-              and source in ("raw", "converted") and phase in ("starting", "active")):
-            self._route_source, self._route_phase = source, phase
-            if source == self._requested_source:
-                self._requested_source = ""
-            self._route_deadline = monotonic() + 150 if phase == "starting" else 0.0
-        else:
-            return
-        self.changed.emit()
 
     @staticmethod
     def _level(value: object) -> float:
@@ -699,73 +633,6 @@ class StudioBridge(QObject):
         except (TypeError, ValueError):
             return 0.0
 
-    def _set_calibration_stage(self, stage: str, message: str = "") -> None:
-        self._calibration_stage = stage
-        self._calibration_message = message
-        self._calibration_progress = 0.0
-        if stage == "closed":
-            self._calibration_prompt = ""
-            self._calibration_prompt_seconds = 0
-            self._calibration_choices = []
-            self._calibration_playing = ""
-            self._calibration_preview_token += 1
-        elif stage == "failed":
-            self._calibration_playing = ""
-        self.changed.emit()
-
-    def _on_calibration_event(self, event: str, data: dict) -> None:
-        if self._calibration_stage not in ("recording", "processing"):
-            return
-        if event == "calibration_prompt":
-            self._calibration_prompt = str(data.get("text", ""))
-            duration = data.get("seconds")
-            self._calibration_prompt_seconds = duration if type(duration) is int and 0 < duration <= 30 else 0
-            self._set_calibration_stage("recording", tr("正在录音，请读屏幕上的句子。"))
-        elif event == "calibration_progress":
-            done, total = data.get("done"), data.get("total")
-            message = tr("正在准备声音模型…")
-            if type(done) is int and type(total) is int and total > 0:
-                self._calibration_progress = self._level(done / total)
-                message = tr("正在比较变声设置（%1 / %2）").replace("%1", str(done)).replace("%2", str(total))
-            self._calibration_stage = "processing"
-            self._calibration_message = message
-            self.changed.emit()
-        elif data.get("status") == "cancelled":
-            self._set_calibration_stage("closed")
-        else:
-            self._calibration_choices = list(dict.fromkeys(
-                candidate["id"] for candidate in data.get("candidates", [])
-                if isinstance(candidate, dict) and isinstance(candidate.get("id"), str) and candidate["id"]
-            ))[:2]
-            if self._calibration_choices:
-                self._set_calibration_stage("results")
-            else:
-                self._set_calibration_stage("failed", calibration_failure(data.get("status"), data.get("reasons", [])))
-
-    def _handle_calibration_failure(self, operation: str, message: str) -> None:
-        if self._calibration_stage == "closed":
-            return
-        if operation == "calibration_play":
-            self._calibration_playing = ""
-        elif operation in ("calibration_confirm", "calibration_discard"):
-            self._calibration_stage = "results"
-        elif self._calibration_stage != "cancelling":
-            self._set_calibration_stage("failed", message)
-            return
-        self._calibration_message = message
-        self.changed.emit()
-
-    def _complete_preview_calibration(self, token: int) -> None:
-        if token == self._calibration_preview_token and self._calibration_stage == "processing":
-            self._on_calibration_event("calibration_result", {
-                "status": "ready", "candidates": [{"id": "previewA"}, {"id": "previewB"}]
-            })
-
-    def _advance_preview_calibration(self, token: int) -> None:
-        if token == self._calibration_preview_token and self._calibration_stage == "recording":
-            self._on_calibration_event("calibration_progress", {"done": 1, "total": 3})
-            QTimer.singleShot(1000, lambda: self._complete_preview_calibration(token))
-
     def _advance_preview(self) -> None:
         self._preview_phase += 0.31
         self._input_level = 0.10
@@ -773,14 +640,12 @@ class StudioBridge(QObject):
         self.levelsChanged.emit()
 
     def _finish_preview_transition(self) -> None:
-        if self._state in ("preparing", "running") and self._requested_source:
+        if self._state == "preparing":
             self._state = "running"
-            self._on_route_event({"source": self._requested_source, "phase": "active"})
             self._message = self.routeStatus
             self._preview_timer.start()
         elif self._state in ("cancelling", "stopping"):
             self._state, self._busy_operation, self._message = "idle", "", tr("就绪")
-            self._reset_route()
             self._preview_timer.stop()
             self._input_level = self._output_level = 0.0
             self.levelsChanged.emit()
@@ -807,12 +672,6 @@ class StudioBridge(QObject):
     @Property(bool, notify=changed)
     def devicesReady(self) -> bool: return self._devices_ready
 
-    @Property(int, notify=changed)
-    def pitch(self) -> int: return self._pitch
-
-    @Property(int, notify=changed)
-    def blockMs(self) -> int: return self._block
-
     @Property(bool, notify=changed)
     def monitoring(self) -> bool: return self._monitor
 
@@ -823,19 +682,22 @@ class StudioBridge(QObject):
     def busyOperation(self) -> str: return self._busy_operation
 
     @Property(str, notify=changed)
-    def routeSource(self) -> str: return self._requested_source or self._route_source
-
-    @Property(str, notify=changed)
-    def routePhase(self) -> str: return "starting" if self._requested_source else self._route_phase
+    def routePhase(self) -> str:
+        if self._busy_operation == "start":
+            if self._state == "preparing":
+                return "starting"
+            if self._state == "running":
+                return "active"
+        return "stopped"
 
     @Property(str, notify=changed)
     def routeStatus(self) -> str:
         if self._state in ("cancelling", "stopping") and self._busy_operation == "start":
             return tr("正在停止输出")
         if self.routePhase == "starting":
-            return tr("正在准备变声") if self.routeSource == "converted" else tr("正在切换原声")
+            return tr("正在准备变声")
         if self.routePhase == "active":
-            return tr("原声输出中") if self.routeSource == "raw" else tr("变声输出中")
+            return tr("变声输出中")
         return tr("已停止输出")
 
     @Property(bool, notify=changed)
@@ -865,85 +727,35 @@ class StudioBridge(QObject):
     @Property(str, constant=True)
     def dataDirectory(self) -> str: return str(self.root / "data")
 
-    @Property("QVariantList", notify=changed)
-    def supportedBlocks(self): return self._supported_blocks
-
     @Property("QVariantMap", notify=changed)
     def capabilities(self): return self._capabilities
 
     @Property("QVariantMap", notify=changed)
     def fileConversion(self) -> dict:
         job = self._file
-        voice_id = job.voice_id or self._voice_id
+        eligible = (job.voice_id, self._voice_id)
+        fallback = next((voice["id"] for voice in self.fileVoices), "")
+        voice_id = next((key for key in eligible if self._voices.get(key, {}).get("file")), fallback)
+        voice = self._voices.get(voice_id, {})
         can_choose = bool(self._capabilities.get("file_conversion") and self.canSelectVoice)
         has_file = job.source is not None
-        has_result = job.phase == "ready"
+        can_convert = can_choose and has_file and bool(voice_id)
         can_play = can_choose and self._output >= 0
         return {
             "fileName": job.source.name if job.source else "",
             "suggestedName": f"{job.source.stem}-变声.wav" if job.source else "",
-            "voiceId": voice_id, "voiceName": self._voices.get(voice_id, {}).get("name", ""),
+            "voiceId": voice_id, "voiceName": voice.get("name", ""),
             "phase": job.phase, "progress": job.progress, "playing": job.playing,
             "error": job.error, "savedName": job.saved_name, "stopping": job.stopping,
-            "busy": bool(job.operation),
+            "busy": bool(job.operation), "operation": job.operation, "hasResult": job.has_result,
             "canChoose": can_choose,
-            "canConvert": can_choose and has_file and voice_id in self._voices,
+            "canConvert": can_convert,
             "canPlayOriginal": can_play and has_file,
-            "canPlayConverted": can_play and has_result,
-            "canExport": can_choose and has_result,
+            "canPlayConverted": can_play and job.has_result,
+            "canExport": can_choose and job.has_result,
             "canCancel": job.operation == "convert_file" and not job.stopping,
             "canStopPlayback": job.operation == "play_file" and not job.stopping,
         }
-
-    @Property(bool, notify=changed)
-    def calibrationAvailable(self) -> bool:
-        return bool(self._capabilities.get("calibration") and self._calibration_prompts)
-
-    @Property(bool, notify=changed)
-    def canOpenCalibration(self) -> bool:
-        return (self.calibrationAvailable and self._devices_ready and bool(self._voice_id)
-                and self.canSelectVoice)
-
-    @Property(bool, notify=changed)
-    def canRecordCalibration(self) -> bool:
-        return (self._calibration_stage in ("setup", "failed") and self.calibrationAvailable
-                and (self._connected or self.preview) and self._state in ("idle", "error")
-                and self._input >= 0 and self._output >= 0 and bool(self._voice_id))
-
-    @Property(bool, notify=changed)
-    def canReviewCalibration(self) -> bool:
-        return (self._calibration_stage == "results" and not self._calibration_playing
-                and self._state in ("idle", "error") and (self._connected or self.preview))
-
-    @Property(str, notify=changed)
-    def calibrationStage(self) -> str: return self._calibration_stage
-
-    @Property(str, notify=changed)
-    def calibrationMessage(self) -> str: return self._calibration_message
-
-    @Property(str, notify=changed)
-    def calibrationScript(self) -> str:
-        if self._calibration_stage == "recording":
-            return self._calibration_prompt or tr("正在打开麦克风…")
-        return "\n".join(self._calibration_prompts)
-
-    @Property(int, notify=changed)
-    def calibrationPromptSeconds(self) -> int: return self._calibration_prompt_seconds
-
-    @Property(str, notify=changed)
-    def calibrationDeviceHint(self) -> str:
-        if self._input < 0 or self._output < 0:
-            return tr("请先在设置里选择麦克风和耳机，再开始调整。")
-        return ""
-
-    @Property(float, notify=changed)
-    def calibrationProgress(self) -> float: return self._calibration_progress
-
-    @Property("QVariantList", notify=changed)
-    def calibrationChoices(self) -> list[str]: return self._calibration_choices
-
-    @Property(str, notify=changed)
-    def calibrationPlaying(self) -> str: return self._calibration_playing
 
     @Property(bool, notify=changed)
     def needsDevices(self):
@@ -953,22 +765,26 @@ class StudioBridge(QObject):
 
     @Property(bool, notify=changed)
     def canStart(self):
-        return self._can_start_audio() and bool(self._voice_id)
-
-    def _can_start_audio(self):
-        return (self._calibration_stage == "closed" and (self._connected or self.preview) and self._devices_ready
-                and not self.needsDevices and not self._virtual_microphone_action and not self._file.operation
-                and self._state in ("idle", "error"))
+        return (self.liveAvailable and self.canSelectVoice and self._devices_ready
+                and not self.needsDevices and bool(self._voice_id))
 
     @Property(bool, notify=changed)
-    def canUseRaw(self) -> bool:
-        return bool(self._capabilities.get("live_sources") and self.routeSource != "raw"
-                    and not self._requested_source and (self._can_start_audio() or self.canStop))
+    def liveAvailable(self) -> bool:
+        return self._capabilities.get("live_conversion") is True
+
+    @Property(str, notify=changed)
+    def liveEngine(self) -> str:
+        name = self._engines.get("live")
+        return name if self.liveAvailable and isinstance(name, str) else ""
+
+    @Property(str, notify=changed)
+    def fileEngine(self) -> str:
+        name = self._engines.get("file")
+        return name if self._capabilities.get("file_conversion") and isinstance(name, str) else ""
 
     @Property(bool, notify=changed)
     def canUseConverted(self) -> bool:
-        return self.canStart or (self.canStop and self.routeSource == "raw" and bool(self._voice_id)
-                                 and not self._requested_source)
+        return self.canStart
 
     @Property(bool, notify=changed)
     def canStop(self):
@@ -1003,7 +819,7 @@ class StudioBridge(QObject):
     @Property(bool, notify=changed)
     def canConfigureVirtualMicrophone(self) -> bool:
         return (bool(self._capabilities.get("virtual_microphone_setup")) and self._devices_ready
-                and (self._connected or self.preview) and self._calibration_stage == "closed"
+                and (self._connected or self.preview)
                 and self._state in ("idle", "error") and not self._virtual_microphone_action and not self._file.operation)
 
     @Property(str, notify=changed)
@@ -1012,6 +828,10 @@ class StudioBridge(QObject):
 
     @Property("QVariantList", notify=voicesChanged)
     def voices(self) -> list[dict]: return list(self._voices.values())
+
+    @Property("QVariantList", notify=voicesChanged)
+    def fileVoices(self) -> list[dict]:
+        return [voice for voice in self._voices.values() if voice["file"]]
 
     @Property(str, notify=changed)
     def voiceId(self) -> str: return self._voice_id
@@ -1026,9 +846,8 @@ class StudioBridge(QObject):
 
     @Property(bool, notify=changed)
     def canSelectVoice(self) -> bool:
-        return (self._calibration_stage == "closed" and (self._connected or self.preview)
-                and not self._virtual_microphone_action and not self._file.operation
-                and self._state in ("idle", "error"))
+        return ((self._connected or self.preview) and not self._virtual_microphone_action
+                and not self._file.operation and self._state in ("idle", "error"))
 
     @Property(str, notify=changed)
     def appVersion(self): return (self._identity or {}).get("product_version", PRODUCT_VERSION)
@@ -1071,7 +890,8 @@ class StudioBridge(QObject):
 
     @Slot(str)
     def setVoice(self, voice_id: str) -> None:
-        if self.canSelectVoice and voice_id in self._voices and voice_id != self._voice_id:
+        if (self.canSelectVoice and self._voices.get(voice_id, {}).get("live")
+                and voice_id != self._voice_id):
             self._voice_id = voice_id
             self._save_timer.start()
             self.changed.emit()
@@ -1088,7 +908,7 @@ class StudioBridge(QObject):
 
     @Slot(str)
     def setFileConversionVoice(self, voice_id: str) -> None:
-        if (self.fileConversion["canChoose"] and voice_id in self._voices
+        if (self.fileConversion["canChoose"] and self._voices.get(voice_id, {}).get("file")
                 and voice_id != self.fileConversion["voiceId"]):
             self._file.voice_id = voice_id
             self._file.reset_result()
@@ -1096,16 +916,13 @@ class StudioBridge(QObject):
 
     @Slot(str)
     def startFileConversion(self, voice_id: str) -> None:
-        if not self.fileConversion["canConvert"] or voice_id not in self._voices:
+        if not self.fileConversion["canConvert"] or not self._voices.get(voice_id, {}).get("file"):
             return
-        args = {
-            "path": str(self._file.source), "voice_id": voice_id,
-            "pitch": self._pitch, "block_ms": self._block,
-        }
-        if self._input >= 0:
-            args["input"] = self._input
+        args = {"path": str(self._file.source), "voice_id": voice_id}
         if not self.preview and not self._command("convert_file", args):
             return
+        if voice_id != self.fileConversion["voiceId"]:
+            self._file.reset_result()
         self._file.voice_id = voice_id
         self._file.begin("convert_file")
         self.changed.emit()
@@ -1148,18 +965,20 @@ class StudioBridge(QObject):
         if self.preview:
             self._file_preview_timer.stop()
             self._on_file_conversion_event({
-                "operation": job.operation, "phase": "cancelled" if job.operation == "convert_file" else "stopped",
+                "operation": job.operation,
+                "phase": "cancelled" if job.operation == "convert_file" else "stopped",
             })
         else:
             self.changed.emit()
 
-    @Slot(QUrl)
-    def exportConversionWav(self, url: QUrl) -> None:
+    @Slot(QUrl, str)
+    def exportConversionAudio(self, url: QUrl, format_name: str) -> None:
         if not self.fileConversion["canExport"]:
             return
         path = Path(url.toLocalFile())
-        if not url.isLocalFile() or not path.is_absolute() or path.suffix.lower() != ".wav":
-            self._file.error = tr("请选择 WAV 文件作为导出位置。")
+        if (format_name not in ("wav", "flac", "mp3") or not url.isLocalFile() or not path.is_absolute()
+                or path.suffix.casefold() != f".{format_name}"):
+            self._file.error = tr("请选择与导出格式相符的文件扩展名。")
             self.changed.emit()
             return
         if not self.preview and not self._command("export_file", {"path": str(path), "overwrite": True}):
@@ -1173,17 +992,14 @@ class StudioBridge(QObject):
 
     @Slot()
     def importVoice(self) -> None:
-        if not self.canSelectVoice or not self._capabilities.get("import_voice"):
+        if not self.canSelectVoice or not self._capabilities.get("voice_import"):
             return
-        model, _ = QFileDialog.getOpenFileName(None, tr("选择 RVC v2 音色"), "", "RVC (*.pth)")
-        if not model:
-            return
-        index, _ = QFileDialog.getOpenFileName(
-            None, tr("选择配套检索索引，可取消跳过"), str(Path(model).parent), "FAISS (*.index)")
-        if self._command("import_voice", {"model": model, "index": index}):
+        source, _ = QFileDialog.getOpenFileName(
+            None, tr("选择参考录音"), "", tr("音频 (*.wav *.flac *.ogg *.mp3 *.m4a *.aac)"))
+        if source and self._command("import_voice", {"path": source}):
             self._busy_operation = "import_voice"
             self._set_state(UiState.PREPARING)
-            self._message = tr("正在检查并导入音色")
+            self._message = tr("正在导入参考录音…")
             self.changed.emit()
 
     @Slot(int)
@@ -1197,24 +1013,6 @@ class StudioBridge(QObject):
         self._output = value
         self._save_timer.start()
         self.changed.emit()
-
-    @Slot(int)
-    def setPitch(self, value: int) -> None:
-        self._pitch = max(-12, min(12, value))
-        self._save_timer.start()
-        self._pitch_timer.start()
-        self.changed.emit()
-
-    def _send_pitch(self):
-        if self._state == "running":
-            self._command("pitch", {"pitch": self._pitch})
-
-    @Slot(int)
-    def setBlock(self, value: int) -> None:
-        if value in self._supported_blocks:
-            self._block = value
-            self._save_timer.start()
-            self.changed.emit()
 
     @Slot(bool)
     def setMonitoring(self, value: bool) -> None:
@@ -1273,75 +1071,6 @@ class StudioBridge(QObject):
         if self._tray_available:
             self.trayRequested.emit()
 
-    @Slot(result=bool)
-    def openCalibration(self) -> bool:
-        if not self.canOpenCalibration:
-            return False
-        self._set_calibration_stage("setup")
-        return True
-
-    @Slot()
-    def recordCalibration(self) -> None:
-        if not self.canRecordCalibration:
-            return
-        self._calibration_choices = []
-        self._calibration_prompt = ""
-        self._calibration_prompt_seconds = 0
-        self._set_calibration_stage("recording")
-        if self.preview:
-            self._on_calibration_event("calibration_prompt", {"text": self._calibration_prompts[0], "seconds": 2})
-            self._calibration_preview_token += 1
-            token = self._calibration_preview_token
-            QTimer.singleShot(1200, lambda: self._advance_preview_calibration(token))
-        elif not self._command("calibrate", {
-            "input": self._input, "voice_id": self._voice_id, "block_ms": self._block, "pitch": self._pitch,
-        }):
-            if self._calibration_stage == "recording":
-                self._set_calibration_stage("failed", self._toast)
-
-    @Slot(str)
-    def playCalibration(self, candidate: str) -> None:
-        if not self.canReviewCalibration or candidate not in self._calibration_choices:
-            return
-        self._calibration_playing = candidate
-        self._calibration_message = ""
-        self.changed.emit()
-        if self.preview:
-            QTimer.singleShot(800, self._finish_preview_calibration_playback)
-        elif not self._command("calibration_play", {"id": candidate, "output": self._output}):
-            self._handle_calibration_failure("calibration_play", self._toast)
-
-    def _finish_preview_calibration_playback(self) -> None:
-        self._calibration_playing = ""
-        self.changed.emit()
-
-    @Slot(str)
-    def applyCalibration(self, candidate: str) -> None:
-        if not self.canReviewCalibration or candidate not in self._calibration_choices:
-            return
-        if self.preview:
-            self._set_calibration_stage("closed")
-            return
-        self._set_calibration_stage("applying", tr("正在应用这份调整…"))
-        if not self._command("calibration_confirm", {"id": candidate}):
-            self._handle_calibration_failure("calibration_confirm", self._toast)
-
-    @Slot(bool)
-    def cancelCalibration(self, rejected: bool = False) -> None:
-        stage = self._calibration_stage
-        if stage in ("applying", "cancelling") or self._calibration_playing:
-            return
-        if self.preview or stage in ("closed", "setup", "failed"):
-            self._set_calibration_stage("closed")
-        elif stage == "results" and self.canReviewCalibration:
-            self._set_calibration_stage("cancelling", tr("正在结束调整…"))
-            if not self._command("calibration_discard", {"reject": rejected}):
-                self._handle_calibration_failure("calibration_discard", self._toast)
-        elif stage in ("recording", "processing"):
-            self._set_calibration_stage("cancelling", tr("正在取消调整…"))
-            if not self._command("stop") and self._calibration_stage == "cancelling":
-                self._set_calibration_stage("failed", self._toast)
-
     @Slot()
     def toggleSession(self) -> None:
         if self.canUseConverted:
@@ -1351,13 +1080,23 @@ class StudioBridge(QObject):
 
     @Slot()
     def useConverted(self) -> None:
-        if self.canUseConverted:
-            self._use_source("converted")
-
-    @Slot()
-    def useRaw(self) -> None:
-        if self.canUseRaw:
-            self._use_source("raw")
+        if not self.canUseConverted:
+            return
+        arguments = {"input": self._input, "output": self._cable,
+                     "monitor": self._output if self._monitor else None,
+                     "mode": "cable", "voice_id": self._voice_id}
+        if not self.preview and not self._command("start", arguments):
+            return
+        self._state = "preparing"
+        self._busy_operation = "start"
+        self._message = tr("正在准备变声")
+        self._action_started_at = monotonic()
+        self._action_name = "start"
+        state_started_at = self._action_started_at
+        self.changed.emit()
+        QTimer.singleShot(0, lambda: self._log_action_state_update("start", state_started_at))
+        if self.preview:
+            self._preview_transition_timer.start(650)
 
     @Slot()
     def stopOutput(self) -> None:
@@ -1372,38 +1111,6 @@ class StudioBridge(QObject):
         if self.preview:
             self._preview_timer.stop()
             self._preview_transition_timer.start(180)
-
-    def _use_source(self, source: str) -> None:
-        if self.canStop:
-            if self.preview or self._command("switch_source", {"source": source}):
-                self._requested_source = source
-                self._route_deadline = monotonic() + 150
-                self.changed.emit()
-                if self.preview:
-                    self._preview_transition_timer.start(350)
-            return
-        arguments = {"input": self._input,
-                     "output": self._cable, "monitor": self._output if self._monitor else None,
-                     "mode": "cable", "pitch": self._pitch, "block_ms": self._block}
-        if self._capabilities.get("live_sources"):
-            arguments["source"] = source
-        if self._worker_has_voice_catalog:
-            arguments["voice_id"] = self._voice_id
-        if not self.preview and not self._command("start", arguments):
-            return
-        self._state = "preparing"
-        self._busy_operation = "start"
-        if self._capabilities.get("live_sources"):
-            self._requested_source = source
-            self._route_deadline = monotonic() + 150
-        self._message = tr("正在准备变声") if source == "converted" else tr("正在打开麦克风")
-        self._action_started_at = monotonic()
-        self._action_name = "start"
-        state_started_at = self._action_started_at
-        self.changed.emit()
-        QTimer.singleShot(0, lambda: self._log_action_state_update("start", state_started_at))
-        if self.preview:
-            self._preview_transition_timer.start(650)
 
     @Slot()
     def openDataDirectory(self) -> None:

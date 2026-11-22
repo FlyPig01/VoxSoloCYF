@@ -7,6 +7,7 @@ session layer; this module performs no recording, playback or network download.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 import hashlib
 import json
 import math
@@ -20,6 +21,9 @@ import traceback
 from types import SimpleNamespace
 from typing import Any, Callable
 
+from voxsolo.backend.engines.pitch import (
+    DriftSettings, PitchDrift, PitchMapping, RMVPE_HOP, map_rmvpe_pitch, rmvpe_pitch_with_salience,
+)
 from voxsolo.backend.voice_checkpoint import WeightsOnlyTorch, read_checkpoint
 
 
@@ -60,6 +64,18 @@ class IndexAudit:
         self.index, self.np = index, np
         self.attempts = self.successes = self.rows = 0
         self.errors: list[str] = []
+        self.set_geometry_diagnostics(False)
+
+    def set_geometry_diagnostics(self, enabled):
+        self.measure_geometry = enabled
+        self.geometry_rows = self.near_ties = 0
+        self.distance_ratio_sum = 0.0
+
+    def geometry_diagnostics(self):
+        return {
+            "query_rows": self.geometry_rows, "near_ties": self.near_ties,
+            "mean_distance_ratio": self.distance_ratio_sum / self.geometry_rows if self.geometry_rows else None,
+        }
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.index, name)
@@ -78,6 +94,11 @@ class IndexAudit:
                 raise RuntimeError("FAISS returned invalid/missing neighbours; retrieval did not succeed.")
             self.successes += 1
             self.rows += int(vectors.shape[0])
+            if self.measure_geometry:
+                ratios = distances.min(axis=1) / distances.max(axis=1)
+                self.geometry_rows += len(ratios)
+                self.near_ties += int(self.np.count_nonzero(ratios >= 0.8))
+                self.distance_ratio_sum += float(ratios.sum(dtype=self.np.float64))
             return distances, ids
         except Exception as error:
             self.errors.append(f"{type(error).__name__}: {error}")
@@ -108,6 +129,9 @@ class RvcEngine:
         self.index_path = Path(index).expanduser().resolve() if index is not None else None
         self.block_ms, self.context_ms, self.crossfade_ms = block_ms, context_ms, crossfade_ms
         self.index_rate, self.pitch, self.fp32 = index_rate, pitch, fp32
+        self._pitch_mapping: PitchMapping | None = None
+        self._pitch_drift: PitchDrift | None = None
+        self._pitch_frame = 0
         self.diagnostics = diagnostics if diagnostics is not None else {}
         self.diagnostics.setdefault("setup_ms", {})
         if isinstance(formant, bool) or not isinstance(formant, Real) or not -2 <= formant <= 2:
@@ -322,6 +346,7 @@ class RvcEngine:
             unit = self.sample_rate // 100
             resampled = self.input_resampler(self.history[-self.block_frames - 2 * unit:])
             self.history16[-self.block16 - 160:] = resampled[160:]
+            self._pitch_frame += self.block16 // RMVPE_HOP
             converted = self.converter.infer(self.history16, self.block16, self.skip_head, self.return_length, "rmvpe")
             if len(self.exception_audit.errors) != before_errors:
                 raise RuntimeError("Upstream swallowed a conversion exception; inspect the audit.")
@@ -349,7 +374,61 @@ class RvcEngine:
         if not isinstance(pitch, int) or not -48 <= pitch <= 48:
             raise ValueError("Pitch must be an integer within [-48, 48] semitones.")
         self.pitch = pitch
-        self.converter.change_key(pitch)
+        self.converter.change_key(0 if self._pitch_mapping is not None else pitch)
+
+    def set_pitch_mapping(self, mapping: PitchMapping | None, *, drift: DriftSettings | None = None) -> None:
+        """Set an absolute map between sessions or calibration renders, before reset."""
+        if mapping is None:
+            if drift is not None:
+                raise ValueError("Pitch drift needs a calibrated pitch mapping.")
+            self.converter.__dict__.pop("get_f0_rmvpe", None)
+            controller = None
+        else:
+            if not self.model_info["f0"]:
+                raise ValueError("Pitch mapping requires a model with F0 conditioning.")
+            controller = PitchDrift(mapping, drift) if drift is not None else None
+            # Replace this instance's F0 hook only. The pinned extractor call,
+            # coarse quantizer and decoder cache paths stay in upstream RVC.
+            self.converter.get_f0_rmvpe = self._get_mapped_rmvpe
+        self._pitch_mapping = mapping
+        self._pitch_drift = controller
+        self.set_pitch(self.pitch)
+
+    def _get_mapped_rmvpe(self, audio, formant_compensation):
+        controller = self._pitch_drift
+        model = self.converter.model_rmvpe
+        if controller is None:
+            raw_f0 = model.infer_from_audio(audio, thred=0.03)
+            correction = None
+        else:
+            raw_f0, salience = rmvpe_pitch_with_salience(model, audio)
+            first_frame = self._pitch_frame - len(audio) // RMVPE_HOP
+            correction = controller.corrections(raw_f0, salience, first_frame)
+        mapped = map_rmvpe_pitch(raw_f0, self._pitch_mapping, formant_compensation, correction)
+        return self.converter.get_f0_post(mapped)
+
+    def limit_pitch_drift(self) -> None:
+        if self._pitch_drift is not None:
+            self._pitch_drift.retreat()
+
+    @property
+    def pitch_drift_active(self) -> bool:
+        return self._pitch_drift is not None and not self._pitch_drift.budget_limited
+
+    def pitch_diagnostics(self) -> dict[str, Any]:
+        return {
+            "mapping": asdict(self._pitch_mapping) if self._pitch_mapping is not None else None,
+            "drift": self._pitch_drift.diagnostics() if self._pitch_drift is not None else None,
+        }
+
+    def set_retrieval_diagnostics(self, enabled: bool) -> None:
+        if self.index_audit is not None:
+            self.index_audit.set_geometry_diagnostics(enabled)
+
+    def retrieval_diagnostics(self) -> dict[str, Any]:
+        if self.index_audit is not None:
+            return self.index_audit.geometry_diagnostics()
+        return {"query_rows": 0, "near_ties": 0, "mean_distance_ratio": None}
 
     def configure_calibration(self, *, pitch, index_rate, formant, context_ms):
         """Change trial parameters while keeping the verified model and index loaded."""
@@ -373,6 +452,9 @@ class RvcEngine:
         for buffer in (self.history, self.history16, self.previous,
                        self.converter.cache_pitch, self.converter.cache_pitchf):
             buffer.zero_()
+        self._pitch_frame = 0
+        if self._pitch_drift is not None:
+            self._pitch_drift.reset()
         self.synchronize()
 
     def warmup(self, samples: Any = None, *, chunks: int = 3) -> None:
@@ -400,6 +482,7 @@ class RvcEngine:
                                         "query_rows": self.index_audit.rows, "errors": self.index_audit.errors,
                                         "swallowed_exception_count": len(self.exception_audit.errors)})
         self.diagnostics["cuda_memory"] = self.memory_stats()
+        self.diagnostics["pitch_control"] = self.pitch_diagnostics()
         self.diagnostics["cuda_graph"] = {"hubert": self.graph.get_cuda_graph_stats(self.converter.model),
                                           "voice_model": self.graph.get_cuda_graph_stats(self.converter.net_g)}
         return self.diagnostics

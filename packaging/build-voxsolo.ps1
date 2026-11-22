@@ -20,12 +20,8 @@ param(
     [string] $Action = 'Build',
     [string] $Candidate,
     [string] $Python,
-    [string] $UpstreamRoot,
-    [string] $AssetsRoot,
-    [string] $CalibrationAssets,
     [string] $ProductVersion = '0.1.0',
     [switch] $Publish,
-    [switch] $Archive,
     [switch] $ScanDefender
 )
 
@@ -50,20 +46,24 @@ function Invoke-ReleaseHelper {
     return ($result | ConvertFrom-Json)
 }
 
-$Python = Resolve-BuildPath $Python '.venv\Scripts\python.exe'
-$UpstreamRoot = Resolve-BuildPath $UpstreamRoot '.work\phase1\rvc'
-$AssetsRoot = Resolve-BuildPath $AssetsRoot (Join-Path $UpstreamRoot 'assets')
-if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "Existing build Python missing: $Python" }
-if ($CalibrationAssets) {
-    $CalibrationAssets = Resolve-BuildPath $CalibrationAssets ''
-    foreach ($file in @('model.int8.onnx', 'tokens.txt')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $CalibrationAssets $file) -PathType Leaf)) {
-            throw "Missing calibration asset: $file"
-        }
+function Remove-BuildDirectory {
+    param([string] $Directory)
+    if (-not (Test-Path -LiteralPath $Directory -PathType Container)) { return }
+    $folder = Get-Item -LiteralPath $Directory -Force
+    $resolved = (Resolve-Path -LiteralPath $folder.FullName).Path
+    if (($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        -not $resolved.StartsWith($projectRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unexpected cleanup directory: $resolved"
     }
-    & $Python -B -c 'import sherpa_onnx'
-    if ($LASTEXITCODE -ne 0) { throw 'Install the calibration recognition dependencies before bundling its model.' }
+    Remove-Item -LiteralPath $resolved -Recurse -Force
 }
+
+$defaultPython = '.venv\Scripts\python.exe'
+if (-not $Python -and (Test-Path -LiteralPath (Join-Path $projectRoot '.venv\Scripts\voxsolo-python.exe') -PathType Leaf)) {
+    $defaultPython = '.venv\Scripts\voxsolo-python.exe'
+}
+$Python = Resolve-BuildPath $Python $defaultPython
+if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "Existing build Python missing: $Python" }
 if ($Candidate) { $Candidate = Resolve-BuildPath $Candidate '' }
 
 if ($Action -ne 'Build') {
@@ -84,12 +84,28 @@ try {
 $stage = $null
 $buildSucceeded = $false
 try {
+$pythonInfo = & $Python -B -c 'import json, sys; print(json.dumps(dict(base=sys.base_prefix)))'
+if ($LASTEXITCODE -ne 0) { throw 'Could not read the base Python installation for PyInstaller.' }
+$pythonBase = ($pythonInfo | ConvertFrom-Json).base
+if (-not $pythonBase -or -not (Test-Path -LiteralPath $pythonBase -PathType Container)) {
+    throw 'Could not locate the base Python installation for PyInstaller.'
+}
+$pythonBase = [IO.Path]::GetFullPath($pythonBase)
+$freezePath = @(
+    (Split-Path -Parent $Python)
+    $pythonBase
+    (Join-Path $pythonBase 'DLLs')
+    [Environment]::SystemDirectory
+    $env:SystemRoot
+) -join [IO.Path]::PathSeparator
+$freezePathFile = Join-Path $buildRoot 'freeze-path.txt'
+$freezeArguments = @()
+if (-not (Test-Path -LiteralPath $freezePathFile -PathType Leaf) -or
+    [IO.File]::ReadAllText($freezePathFile) -cne $freezePath) {
+    $freezeArguments = @('--clean')
+}
 foreach ($required in @('src/voxsolo/frontend/main.py', 'src/voxsolo/backend/main.py', 'src/voxsolo/backend/secure_pipe.py', 'ui/Main.qml', 'ui/assets/app-icon.svg')) {
     if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $required) -PathType Leaf)) { throw "Missing source: $required" }
-}
-$actualRevision = & git -C $UpstreamRoot rev-parse HEAD
-if ($LASTEXITCODE -ne 0 -or $actualRevision -ne '8f2fdbf483955f924b4c87ab34919170d0b704ed') {
-    throw "Unexpected upstream revision: $actualRevision"
 }
 & $Python -B (Join-Path $PSScriptRoot 'build-icon.py')
 if ($LASTEXITCODE -ne 0) { throw 'Icon rendering failed.' }
@@ -98,12 +114,12 @@ $stage = $context.stage
 $snapshot = $context.snapshot
 $buildId = $context.build_id
 Write-Host "Staging build $buildId at $stage"
-$priorUpstream = $env:VOXSOLO_UPSTREAM_ROOT
+$priorRepo = $env:VOXSOLO_REPO_ROOT
 $priorInfo = $env:VOXSOLO_BUILD_INFO_FILE
 $priorVersion = $env:VOXSOLO_VERSION_FILE
 $priorSource = $env:VOXSOLO_SOURCE_ROOT
 try {
-    $env:VOXSOLO_UPSTREAM_ROOT = $UpstreamRoot
+    $env:VOXSOLO_REPO_ROOT = $projectRoot
     $env:VOXSOLO_SOURCE_ROOT = $snapshot
     # Independent work directories preserve legitimate PyInstaller incremental
     # caches. Both components are always staged before either is published.
@@ -115,31 +131,52 @@ try {
         $componentWork = Join-Path $buildRoot "work\$component"
         New-Item -ItemType Directory -Force -Path $componentStage, $componentWork | Out-Null
         Write-Host "Building $component"
-        & $Python -m PyInstaller --noconfirm --distpath $componentStage --workpath $componentWork (Join-Path $snapshot "packaging/voxsolo-$component.spec")
-        if ($LASTEXITCODE -ne 0) { throw "$component build failed; the installed release was not changed." }
-        if ($component -eq 'worker') {
-            Copy-Item -LiteralPath (Join-Path $componentStage 'worker') -Destination (Join-Path $stage 'worker') -Recurse
-        } else {
-            $frontend = Join-Path $componentStage 'frontend'
-            Copy-Item -LiteralPath (Join-Path $frontend 'VoxSoloCYF.exe') -Destination $stage
-            Copy-Item -LiteralPath (Join-Path $frontend 'ui-runtime') -Destination (Join-Path $stage 'ui-runtime') -Recurse
+        $callerPath = $env:Path
+        $callerPyInstallerConfig = $env:PYINSTALLER_CONFIG_DIR
+        $callerPythonPath = $env:PYTHONPATH
+        try {
+            # PyInstaller resolves transitive DLLs via PATH. Ambient tool directories
+            # can supply incompatible CRT, ICU or OpenSSL libraries.
+            $env:Path = $freezePath
+            $env:PYINSTALLER_CONFIG_DIR = $buildRoot
+            if ($component -eq 'worker') {
+                $env:PYTHONPATH = @(
+                    (Join-Path $projectRoot '.work\seed-vc-probe\site-packages')
+                    (Join-Path $projectRoot '.work\meanvc2-probe\deps')
+                    $callerPythonPath
+                ) -join [IO.Path]::PathSeparator
+            }
+            & $Python -m PyInstaller @freezeArguments --noconfirm --distpath $componentStage --workpath $componentWork (Join-Path $snapshot "packaging/voxsolo-$component.spec")
+            if ($LASTEXITCODE -ne 0) { throw "$component build failed; the installed release was not changed." }
+        } finally {
+            $env:Path = $callerPath
+            $env:PYINSTALLER_CONFIG_DIR = $callerPyInstallerConfig
+            $env:PYTHONPATH = $callerPythonPath
         }
-        [IO.Directory]::Delete($componentStage, $true)
+        $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
+        $resolvedComponent = (Resolve-Path -LiteralPath $componentStage).Path
+        if (-not $resolvedStage.StartsWith((Join-Path $projectRoot 'dist\.staging\'), [StringComparison]::OrdinalIgnoreCase) -or
+            -not $resolvedComponent.StartsWith((Join-Path $buildRoot 'stage\'), [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Unexpected component output or release staging path.'
+        }
+        if ($component -eq 'worker') {
+            [IO.Directory]::Move((Join-Path $resolvedComponent 'worker'), (Join-Path $resolvedStage 'worker'))
+        } else {
+            $frontend = Join-Path $resolvedComponent 'frontend'
+            [IO.File]::Move((Join-Path $frontend 'VoxSoloCYF.exe'), (Join-Path $resolvedStage 'VoxSoloCYF.exe'))
+            [IO.Directory]::Move((Join-Path $frontend 'ui-runtime'), (Join-Path $resolvedStage 'ui-runtime'))
+        }
+        Remove-BuildDirectory $componentStage
     }
+    [IO.File]::WriteAllText($freezePathFile, $freezePath)
     Copy-Item -LiteralPath (Join-Path $snapshot 'ui') -Destination (Join-Path $stage 'ui') -Recurse
     $iconPreview = Join-Path $stage 'ui/assets/app-icon-preview.png'
     if (Test-Path -LiteralPath $iconPreview -PathType Leaf) { Remove-Item -LiteralPath $iconPreview }
     foreach ($folder in @('data/cache/gui', 'data/cache/worker', 'data/logs', 'data/reports')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $stage $folder) | Out-Null
     }
-    Invoke-ReleaseHelper @('stage-models', '--repo', $projectRoot, '--candidate', $stage, '--assets', $AssetsRoot, '--upstream', $UpstreamRoot) | Out-Null
-    if ($CalibrationAssets) {
-        $calibrationTarget = Join-Path $stage 'models/calibration/paraformer'
-        New-Item -ItemType Directory -Force -Path $calibrationTarget | Out-Null
-        foreach ($file in @('model.int8.onnx', 'tokens.txt')) {
-            Copy-Item -LiteralPath (Join-Path $CalibrationAssets $file) -Destination $calibrationTarget
-        }
-    }
+    Invoke-ReleaseHelper @('stage-models', '--repo', $projectRoot, '--candidate', $stage, '--asset-lock',
+        (Join-Path $snapshot 'locks/voice-models.json')) | Out-Null
     $manifest = Invoke-ReleaseHelper @('finalize', '--repo', $projectRoot, '--candidate', $stage)
     # An internally consistent file list is not enough: validate the actual
     # frozen UI, worker imports, handshake and device enumeration before sharing.
@@ -149,12 +186,6 @@ try {
     Invoke-ReleaseHelper $securityArguments | ConvertTo-Json -Depth 6 | Write-Host
     Write-Host "Verified build $($manifest.build_id)"
     $manifest.sizes | ConvertTo-Json | Write-Host
-    if ($Archive) {
-        $archivePath = Join-Path $projectRoot "dist\VoxSoloCYF-$buildId.zip"
-        $archiveInfo = Invoke-ReleaseHelper @('archive', '--repo', $projectRoot, '--candidate', $stage, '--output', $archivePath)
-        $archiveInfo | ConvertTo-Json | Write-Host
-        $archiveInfo | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $buildRoot "archive-$buildId.json") -Encoding UTF8
-    }
     if ($Publish) {
         $activation = Invoke-ReleaseHelper @('publish', '--repo', $projectRoot, '--candidate', $stage, '--root', $releaseRoot)
         $activation | ConvertTo-Json | Write-Host
@@ -163,7 +194,7 @@ try {
     }
     $buildSucceeded = $true
 } finally {
-    $env:VOXSOLO_UPSTREAM_ROOT = $priorUpstream
+    $env:VOXSOLO_REPO_ROOT = $priorRepo
     $env:VOXSOLO_BUILD_INFO_FILE = $priorInfo
     $env:VOXSOLO_VERSION_FILE = $priorVersion
     $env:VOXSOLO_SOURCE_ROOT = $priorSource
@@ -171,10 +202,10 @@ try {
 } finally {
     $componentStageRoot = Join-Path $buildRoot 'stage'
     if (Test-Path -LiteralPath $componentStageRoot -PathType Container) {
-        [IO.Directory]::Delete($componentStageRoot, $true)
+        Remove-BuildDirectory $componentStageRoot
     }
     if (-not $buildSucceeded -and $stage -and (Test-Path -LiteralPath $stage -PathType Container)) {
-        [IO.Directory]::Delete($stage, $true)
+        Remove-BuildDirectory $stage
     }
     if ($stage) {
         $stageParent = Split-Path -Parent $stage

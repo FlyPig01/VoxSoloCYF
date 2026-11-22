@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import soundfile as sf
 
-from voxsolo.backend.session.file_conversion import convert_audio, export_wave, read_source_audio
+from voxsolo.backend.session.file_conversion import convert_audio, export_audio, read_source_audio
 
 
 class DelayedEngine:
@@ -72,13 +72,13 @@ class AudioFileTests(unittest.TestCase):
         os.link(path, alias)
         for target in (path, alias):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "覆盖原始音频"):
-                export_wave(source, target, overwrite=True)
+                export_audio(source, target, overwrite=True)
         target = self.folder / "导出音频.wav"
-        self.assertEqual(export_wave(source, target), target)
+        self.assertEqual(export_audio(source, target), target)
         self.assertEqual(sf.info(target).subtype, "PCM_16")
         before = target.read_bytes()
         with self.assertRaisesRegex(ValueError, "同名文件已存在"):
-            export_wave(source, target)
+            export_audio(source, target)
         self.assertEqual(target.read_bytes(), before)
 
         def fail_write(temporary, *args, **kwargs):
@@ -86,7 +86,19 @@ class AudioFileTests(unittest.TestCase):
             raise OSError("test disk write failure")
 
         with patch("voxsolo.backend.session.file_conversion.sf.write", side_effect=fail_write):
-            with self.assertRaisesRegex(ValueError, "无法保存 WAV"):
-                export_wave(source, target, overwrite=True)
+            with self.assertRaisesRegex(ValueError, "无法保存音频"):
+                export_audio(source, target, overwrite=True)
         self.assertEqual(target.read_bytes(), before)
         self.assertEqual(list(self.folder.glob(".voxsolo-*.tmp")), [])
+
+    def test_can_read_each_export_with_its_actual_format(self):
+        frames = (0.1 * np.sin(np.arange(4800, dtype=np.float32) * 0.02)).astype(np.float32)
+        source = read_source_audio(self.source(pcm=frames), 48000, self.cancel)
+        for fmt in ("WAV", "FLAC", "MP3"):
+            with self.subTest(format=fmt):
+                target = self.folder / f"导出音频.{fmt.lower()}"
+                self.assertEqual(export_audio(source, target), target)
+                self.assertEqual(sf.info(target).format, fmt)
+                decoded = read_source_audio(target, 48000, self.cancel)
+                self.assertEqual(len(decoded.pcm), len(frames))
+                self.assertGreater(np.corrcoef(decoded.pcm, frames)[0, 1], 0.98)

@@ -14,12 +14,17 @@ Item {
     readonly property bool available: vm.capabilities.file_conversion === true
     readonly property var conversion: vm.fileConversion || ({})
     readonly property string phase: conversion.phase || "empty"
+    readonly property var exportFormats: [
+        { name: "WAV", suffix: "wav", filter: qsTr("WAV 音频 (*.wav)") },
+        { name: "FLAC", suffix: "flac", filter: qsTr("FLAC 音频 (*.flac)") },
+        { name: "MP3", suffix: "mp3", filter: qsTr("MP3 音频 (*.mp3)") }
+    ]
+    readonly property var selectedExportFormat: exportFormats[Math.max(0, exportFormat.currentIndex)]
+    readonly property bool working: ["loading", "converting", "cancelling"].includes(phase)
 
     function phaseText() {
         if (page.conversion.error)
             return page.conversion.error;
-        if (page.conversion.savedName)
-            return qsTr("已导出 %1").arg(page.conversion.savedName);
         if (page.phase === "loading")
             return qsTr("正在准备音频和音色模型…");
         if (page.phase === "converting")
@@ -27,7 +32,9 @@ Item {
         if (page.phase === "cancelling")
             return qsTr("正在取消…");
         if (page.phase === "cancelled")
-            return qsTr("已取消变声，可以重新开始。");
+            return qsTr("已取消，可以重新开始。");
+        if (page.conversion.savedName)
+            return qsTr("已导出 %1").arg(page.conversion.savedName);
         return "";
     }
 
@@ -35,18 +42,18 @@ Item {
         id: openAudio
         objectName: "conversionOpenDialog"
         title: qsTr("选择音频")
-        nameFilters: [qsTr("音频文件 (*.wav *.flac *.ogg *.mp3)")]
+        nameFilters: [qsTr("音频和视频 (*.wav *.flac *.ogg *.mp3 *.m4a *.aac *.mp4)"), qsTr("所有文件 (*)")]
         onAccepted: page.vm.chooseConversionFile(selectedFile)
     }
 
     FileDialog {
         id: saveAudio
         objectName: "conversionSaveDialog"
-        title: qsTr("导出变声音频")
+        title: qsTr("导出音频")
         fileMode: FileDialog.SaveFile
-        nameFilters: [qsTr("WAV 音频 (*.wav)")]
-        defaultSuffix: "wav"
-        onAccepted: page.vm.exportConversionWav(selectedFile)
+        nameFilters: [page.selectedExportFormat.filter]
+        defaultSuffix: page.selectedExportFormat.suffix
+        onAccepted: page.vm.exportConversionAudio(selectedFile, defaultSuffix)
     }
 
     ColumnLayout {
@@ -56,7 +63,7 @@ Item {
         PageHeader {
             Layout.fillWidth: true
             title: qsTr("音频变声")
-            subtitle: qsTr("为本地音频更换音色，试听后导出 WAV。")
+            subtitle: page.vm.fileEngine
         }
 
         StatusNotice {
@@ -140,7 +147,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.maximumWidth: 285
                                 Layout.preferredHeight: 42
-                                model: page.vm.voices
+                                model: page.vm.fileVoices
                                 textRole: "name"
                                 valueRole: "id"
                                 currentIndex: indexOfValue(page.conversion.voiceId || "")
@@ -174,6 +181,19 @@ Item {
                                 onActivated: page.vm.setFileConversionVoice(currentValue)
                             }
                             Item { Layout.fillWidth: true }
+                            ComboBox {
+                                id: exportFormat
+                                objectName: "conversionExportFormat"
+                                model: page.exportFormats
+                                textRole: "name"
+                                Layout.preferredHeight: 42
+                                Layout.preferredWidth: 90
+                                visible: page.conversion.hasResult === true
+                                enabled: page.conversion.canExport === true
+                                Accessible.name: qsTr("导出格式")
+                                font.family: T.Theme.fontFamily
+                                font.pixelSize: T.Theme.fontBody
+                            }
                             StudioButton {
                                 objectName: "cancelConversion"
                                 text: qsTr("取消")
@@ -187,7 +207,7 @@ Item {
                                 text: qsTr("开始变声")
                                 iconName: "play"
                                 tone: "primary"
-                                visible: page.conversion.canCancel !== true && page.phase !== "cancelling"
+                                visible: !page.working
                                 enabled: page.conversion.canConvert === true
                                 onClicked: page.vm.startFileConversion(page.conversion.voiceId || "")
                             }
@@ -195,11 +215,11 @@ Item {
 
                         ProgressBar {
                             Layout.fillWidth: true
-                            visible: ["loading", "converting", "cancelling"].includes(page.phase)
+                            visible: page.working
                             from: 0
                             to: 1
                             value: page.conversion.progress || 0
-                            indeterminate: page.phase !== "converting" || value <= 0
+                            indeterminate: page.phase === "loading" || page.phase === "cancelling" || value <= 0
                             palette.highlight: T.Theme.accent
                         }
                     }
@@ -214,8 +234,7 @@ Item {
                 Panel {
                     Layout.fillWidth: true
                     implicitHeight: resultActions.implicitHeight + 2 * T.Theme.spaceLarge
-                    visible: page.phase === "ready" || page.conversion.canPlayOriginal === true
-                             || page.conversion.canStopPlayback === true
+                    visible: page.conversion.hasResult === true || (!page.working && !!page.conversion.fileName)
 
                     ColumnLayout {
                         id: resultActions
@@ -224,7 +243,8 @@ Item {
                         spacing: T.Theme.spaceSmall
 
                         Text {
-                            text: page.phase === "ready" ? qsTr("对比试听") : qsTr("试听")
+                            Layout.fillWidth: true
+                            text: page.conversion.hasResult ? qsTr("对比试听") : qsTr("试听")
                             color: T.Theme.text
                             font.pixelSize: T.Theme.fontSection
                             font.weight: Font.DemiBold
@@ -260,7 +280,7 @@ Item {
                                 objectName: "playConvertedConversion"
                                 text: page.conversion.playing === "converted" ? qsTr("停止变声试听") : qsTr("播放变声")
                                 iconName: page.conversion.playing === "converted" ? "stop" : "headphones"
-                                visible: page.phase === "ready" || page.conversion.playing === "converted"
+                                visible: page.conversion.hasResult === true
                                 enabled: page.conversion.playing === "converted" ? page.conversion.canStopPlayback === true
                                          : page.conversion.canPlayConverted === true
                                 onClicked: {
@@ -273,14 +293,15 @@ Item {
                             Item { Layout.fillWidth: true }
                             StudioButton {
                                 objectName: "exportConversion"
-                                text: qsTr("导出 WAV")
+                                text: qsTr("导出音频")
                                 iconName: "download"
                                 tone: "primary"
-                                visible: page.phase === "ready"
+                                visible: page.conversion.hasResult === true
                                 enabled: page.conversion.canExport === true
                                 onClicked: saveAudio.open()
                             }
                         }
+
                     }
                 }
             }

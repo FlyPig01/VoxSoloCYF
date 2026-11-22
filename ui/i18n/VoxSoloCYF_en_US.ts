@@ -4,201 +4,225 @@
 <context>
     <name>CalibrationDialog</name>
     <message>
-        <location filename="../components/CalibrationDialog.qml" line="64"/>
         <source>一键调整音色</source>
-        <translation type="unfinished"></translation>
+        <translation>Auto-adjust voice</translation>
     </message>
     <message>
-        <location filename="../components/CalibrationDialog.qml" line="74"/>
-        <source>用平时聊天的语速读两句话，约 13 秒。软件会比较几种设置，再请你试听。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../components/CalibrationDialog.qml" line="124"/>
-        <source>戴上耳机试听，选咬字清楚、听起来自然的一份。</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../components/CalibrationDialog.qml" line="148"/>
         <source>试听 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Preview %1</translation>
     </message>
     <message>
-        <location filename="../components/CalibrationDialog.qml" line="155"/>
-        <source>播放中</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../components/CalibrationDialog.qml" line="155"/>
-        <source>播放</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../components/CalibrationDialog.qml" line="162"/>
-        <source>用这份</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../components/CalibrationDialog.qml" line="176"/>
         <source>剩余 %1 秒</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 seconds left</translation>
     </message>
     <message>
-        <location filename="../components/CalibrationDialog.qml" line="183"/>
-        <source>都不合适</source>
-        <translation type="unfinished"></translation>
+        <source>关闭调整</source>
+        <translation>Close voice adjustment</translation>
     </message>
     <message>
-        <location filename="../components/CalibrationDialog.qml" line="183"/>
+        <source>按提示读完四段话，约 40～60 秒。保持平时说话的音量，录完后试听。</source>
+        <translation>Read four passages as prompted, about 40–60 seconds. Speak at your usual volume, then preview the result.</translation>
+    </message>
+    <message>
+        <source>第 %1 段，共 %2 段</source>
+        <translation>Passage %1 of %2</translation>
+    </message>
+    <message>
+        <source>有效语音 %1 / %2 秒</source>
+        <translation>Speech captured: %1 / %2 seconds</translation>
+    </message>
+    <message>
+        <source>请在设置中选择耳机输出后再试听。</source>
+        <translation>Select your headphones in Settings before previewing.</translation>
+    </message>
+    <message>
+        <source>试听后选择一份，再保存为这款音色和当前麦克风的实时设置。</source>
+        <translation>Preview the results, then choose one to save as live settings for this voice and microphone.</translation>
+    </message>
+    <message>
+        <source>方案 %1</source>
+        <translation>Option %1</translation>
+    </message>
+    <message>
+        <source>停止试听</source>
+        <translation>Stop preview</translation>
+    </message>
+    <message>
         <source>取消</source>
-        <translation type="unfinished"></translation>
+        <translation>Cancel</translation>
     </message>
     <message>
-        <location filename="../components/CalibrationDialog.qml" line="191"/>
+        <source>暂不设置</source>
+        <translation>Skip for now</translation>
+    </message>
+    <message>
+        <source>换一组</source>
+        <translation>Try other options</translation>
+    </message>
+    <message>
+        <source>保存为实时设置</source>
+        <translation>Save for live use</translation>
+    </message>
+    <message>
         <source>重新录音</source>
-        <translation type="unfinished"></translation>
+        <translation>Record again</translation>
     </message>
     <message>
-        <location filename="../components/CalibrationDialog.qml" line="191"/>
         <source>开始录音</source>
-        <translation type="unfinished"></translation>
+        <translation>Start recording</translation>
     </message>
 </context>
 <context>
     <name>ConversionPage</name>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="22"/>
         <source>已导出 %1</source>
         <translation>Exported %1</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="24"/>
         <source>正在准备音频和音色模型…</source>
         <translation>Preparing the audio and voice…</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="26"/>
+        <source>FLAC 音频 (*.flac)</source>
+        <translation>FLAC audio (*.flac)</translation>
+    </message>
+    <message>
+        <source>MP3 音频 (*.mp3)</source>
+        <translation>MP3 audio (*.mp3)</translation>
+    </message>
+    <message>
+        <source>正在分析原声，准备自动调整…</source>
+        <translation>Analyzing your audio for automatic adjustment…</translation>
+    </message>
+    <message>
+        <source>正在自动调整并试转 %1%</source>
+        <translation>Testing automatic adjustments (%1%)</translation>
+    </message>
+    <message>
+        <source>开始变声时会分析原声，尝试自动调整。</source>
+        <translation>Conversion will analyze your audio and try automatic adjustment.</translation>
+    </message>
+    <message>
+        <source>这个音色使用普通变声。</source>
+        <translation>This voice uses standard conversion.</translation>
+    </message>
+    <message>
+        <source>所选音色和有效语音决定是否进行自动调整。</source>
+        <translation>Automatic adjustment depends on the selected voice and the usable speech in the recording.</translation>
+    </message>
+    <message>
+        <source>已使用自动调整</source>
+        <translation>Automatic adjustment applied</translation>
+    </message>
+    <message>
+        <source>已使用普通变声</source>
+        <translation>Standard conversion used</translation>
+    </message>
+    <message>
         <source>正在变声 %1%</source>
         <translation>Changing the voice (%1%)</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="28"/>
         <source>正在取消…</source>
         <translation>Cancelling…</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="30"/>
-        <source>已取消变声，可以重新开始。</source>
-        <translation>Voice conversion cancelled. You can start again.</translation>
+        <source>已取消，可以重新开始。</source>
+        <translation>Cancelled. You can start again.</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="38"/>
-        <source>音频文件 (*.wav *.flac *.ogg *.mp3)</source>
-        <translation>Audio files (*.wav *.flac *.ogg *.mp3)</translation>
+        <source>停止试听</source>
+        <translation>Stop preview</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="45"/>
-        <source>导出变声音频</source>
-        <translation>Export converted audio</translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="47"/>
         <source>WAV 音频 (*.wav)</source>
         <translation>WAV audio (*.wav)</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="58"/>
+        <source>音频和视频 (*.wav *.flac *.ogg *.mp3 *.m4a *.aac *.mp4)</source>
+        <translation>Audio and video (*.wav *.flac *.ogg *.mp3 *.m4a *.aac *.mp4)</translation>
+    </message>
+    <message>
+        <source>所有文件 (*)</source>
+        <translation>All files (*)</translation>
+    </message>
+    <message>
+        <source>导出音频</source>
+        <translation>Export audio</translation>
+    </message>
+    <message>
         <source>音频变声</source>
         <translation>Audio voice conversion</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="59"/>
-        <source>为本地音频更换音色，试听后导出 WAV。</source>
-        <translation>Change the voice in an audio file, preview the result, and export it as WAV.</translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="64"/>
         <source>连接声音引擎后可转换音频。</source>
         <translation>Audio conversion will be available once the voice engine connects.</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="110"/>
         <source>尚未选择音频</source>
         <translation>No audio selected</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="120"/>
         <source>更换文件</source>
         <translation>Change file</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="136"/>
         <source>音色</source>
         <translation>Voice</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="148"/>
         <source>变声音色</source>
         <translation>Target voice</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="152"/>
         <source>请选择音色</source>
         <translation>Select a voice</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="179"/>
+        <source>导出格式</source>
+        <translation>Export format</translation>
+    </message>
+    <message>
         <source>取消</source>
         <translation>Cancel</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="227"/>
         <source>对比试听</source>
         <translation>Compare audio</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="227"/>
         <source>试听</source>
         <translation>Preview</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="236"/>
         <source>请在设置中选择耳机输出。</source>
         <translation>Select your headphones in Settings to preview the audio.</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="248"/>
         <source>停止原声</source>
         <translation>Stop original</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="248"/>
         <source>播放原声</source>
         <translation>Play original</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="261"/>
         <source>停止变声试听</source>
         <translation>Stop converted audio</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="261"/>
         <source>播放变声</source>
         <translation>Play converted</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="276"/>
-        <source>导出 WAV</source>
-        <translation>Export WAV</translation>
-    </message>
-    <message>
-        <location filename="../pages/ConversionPage.qml" line="37"/>
-        <location filename="../pages/ConversionPage.qml" line="120"/>
         <source>选择音频</source>
         <translation>Choose audio</translation>
     </message>
     <message>
-        <location filename="../pages/ConversionPage.qml" line="187"/>
+        <source>选择音频和音色，试听变声结果后导出。</source>
+        <translation>Choose an audio file and a voice, then preview and export your result.</translation>
+    </message>
+    <message>
         <source>开始变声</source>
         <translation>Convert audio</translation>
     </message>
@@ -228,9 +252,8 @@
     </message>
     <message>
         <location filename="../pages/HomePage.qml" line="27"/>
-        <location filename="../pages/HomePage.qml" line="247"/>
-        <source>停止输出</source>
-        <translation type="unfinished"></translation>
+        <source>停止变声</source>
+        <translation>Stop voice conversion</translation>
     </message>
     <message>
         <location filename="../pages/HomePage.qml" line="28"/>
@@ -250,16 +273,6 @@
     <message>
         <location filename="../pages/HomePage.qml" line="122"/>
         <source>当前模型</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="239"/>
-        <source>切回原声</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/HomePage.qml" line="239"/>
-        <source>原声直通</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -351,11 +364,6 @@
     <message>
         <location filename="../Main.qml" line="68"/>
         <source>设置</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Main.qml" line="134"/>
-        <source>收进托盘</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

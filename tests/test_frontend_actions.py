@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -44,33 +44,31 @@ class FrontendActionTests(unittest.TestCase):
         bridge = StudioBridge(root)
         self.addCleanup(bridge.deleteLater)
         bridge._connected = bridge._devices_ready = True
+        bridge._capabilities["live_conversion"] = True
         bridge._input, bridge._output, bridge._cable = 2, 3, 4
         bridge._state = "idle"
-        catalog = {"voices": [{"id": "p231", "name": "VCTK p231"}, {"id": "f1", "name": "大肥鱼"}]}
+        catalog = {"voices": [{"id": "ssb0009", "name": "普通话女声 A"}, {"id": "ssb1711", "name": "普通话女声 B"}]}
         bridge._restore_voices(catalog)
         bridge.setVoice("missing")
-        self.assertEqual(bridge.voiceId, "p231")
-        bridge.setVoice("f1")
-        self.assertEqual(bridge.voiceName, "大肥鱼")
+        self.assertEqual(bridge.voiceId, "ssb0009")
+        bridge.setVoice("ssb1711")
+        self.assertEqual(bridge.voiceName, "普通话女声 B")
         bridge._persist()
 
         restarted = StudioBridge(root)
         self.addCleanup(restarted.deleteLater)
         restarted._restore_voices(catalog)
-        self.assertEqual(restarted.voiceId, "f1")
+        self.assertEqual(restarted.voiceId, "ssb1711")
         bridge._command = Mock(return_value=True)
         bridge.toggleSession()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": None, "mode": "cable", "pitch": 0,
-            "block_ms": 250, "voice_id": "f1",
+            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb1711",
         })
         bridge._state = "running"
-        bridge.setVoice("p231")
-        self.assertEqual(bridge.voiceId, "f1")
+        bridge.setVoice("ssb0009")
+        self.assertEqual(bridge.voiceId, "ssb1711")
 
-    def test_voice_catalog_falls_back_only_for_older_worker(self):
-        self.bridge._restore_voices({})
-        self.assertEqual(self.bridge.voiceId, "p231")
+    def test_empty_voice_catalog_disables_live(self):
         self.bridge._restore_voices({"voices": []})
         self.assertEqual(self.bridge.voiceId, "")
         self.assertEqual(self.bridge.voices, [])
@@ -82,8 +80,10 @@ class FrontendActionTests(unittest.TestCase):
         bridge = StudioBridge(Path(self.directory.name))
         self.addCleanup(bridge.deleteLater)
         bridge._connected = bridge._devices_ready = True
+        bridge._capabilities["live_conversion"] = True
         bridge._input, bridge._output, bridge._cable = 2, 3, 4
         bridge._state = "idle"
+        bridge._restore_voices({"voices": self.bridge.voices})
         bridge._command = Mock(return_value=True)
 
         self.assertTrue(bridge.monitoring)
@@ -93,36 +93,31 @@ class FrontendActionTests(unittest.TestCase):
         self.assertEqual(settings.read()["unrelated"], "keep")
         bridge.toggleSession()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": 3, "mode": "cable", "pitch": 0, "block_ms": 250,
+            "input": 2, "output": 4, "monitor": 3, "mode": "cable", "voice_id": "ssb0009",
         })
 
-    def test_raw_and_converted_switch_on_a_single_live_session(self):
+    def test_converted_output_status_follows_worker_and_stops_once(self):
         bridge = StudioBridge(Path(self.directory.name))
         self.addCleanup(bridge.deleteLater)
         bridge._connected = bridge._devices_ready = True
+        bridge._capabilities["live_conversion"] = True
         bridge._input, bridge._output, bridge._cable = 2, 3, 4
         bridge._state = "idle"
-        bridge._capabilities = {"live_sources": True}
+        bridge._restore_voices({"voices": self.bridge.voices})
         bridge._command = Mock(return_value=True)
 
-        bridge.useRaw()
+        bridge.useConverted()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": None, "mode": "cable", "pitch": 0, "block_ms": 250,
-            "source": "raw",
+            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb0009",
         })
         self.assertEqual(bridge.routePhase, "starting")
         bridge._on_message({"event": "status", "data": {"state": "running", "operation": "start"}})
-        bridge._on_message({"event": "route", "data": {"source": "raw", "phase": "active"}})
-        self.assertEqual(bridge.routeStatus, "原声输出中")
+        self.assertEqual(bridge.routePhase, "active")
+        self.assertEqual(bridge.routeStatus, "变声输出中")
         bridge.toggleSession()
-        bridge._command.assert_called_with("switch_source", {"source": "converted"})
-        self.assertEqual(bridge.routePhase, "starting")
-        bridge._on_message({"event": "route", "data": {"source": "converted", "phase": "active"}})
-        bridge.useRaw()
-        bridge._command.assert_called_with("switch_source", {"source": "raw"})
         bridge.stopOutput()
         bridge._command.assert_called_with("stop")
-        bridge._on_message({"event": "route", "data": {"source": "raw", "phase": "active"}})
+        self.assertEqual(bridge._command.call_count, 2)
         self.assertEqual(bridge.routeStatus, "正在停止输出")
         bridge._on_message({"event": "status", "data": {"state": "idle", "operation": ""}})
         self.assertEqual(bridge.routeStatus, "已停止输出")
@@ -131,6 +126,7 @@ class FrontendActionTests(unittest.TestCase):
         bridge = StudioBridge(Path(self.directory.name))
         self.addCleanup(bridge.deleteLater)
         bridge._connected = bridge._devices_ready = True
+        bridge._capabilities["live_conversion"] = True
         bridge._state = "idle"
         bridge._capabilities = {"virtual_microphone_setup": True}
         bridge._command = Mock(return_value=True)
@@ -144,65 +140,35 @@ class FrontendActionTests(unittest.TestCase):
         bridge._on_message({"event": "virtual_microphone_test", "data": {"ok": True}})
         self.assertEqual(bridge.virtualMicrophoneResult, "测试通过，虚拟麦克风已收到测试音。")
 
-    def test_calibration_waits_for_audio_release_and_requires_explicit_choice(self):
-        bridge = StudioBridge(Path(self.directory.name))
-        self.addCleanup(bridge.deleteLater)
-        bridge._connected = bridge._devices_ready = True
-        bridge._input, bridge._output, bridge._cable = 2, 3, 4
-        bridge._state = "idle"
-        bridge._capabilities = {"calibration": True}
-        bridge._calibration_prompts = ["先读这句话。", "再读下面一句。"]
-        bridge._command = Mock(return_value=True)
-
-        self.assertTrue(bridge.openCalibration())
-        self.assertFalse(bridge.canStart)
-        bridge.recordCalibration()
-        bridge._command.assert_called_once_with("calibrate", {
-            "input": 2, "voice_id": "p231", "block_ms": 250, "pitch": 0,
-        })
-        bridge._on_message({"event": "status", "data": {"state": "preparing", "operation": "calibrate"}})
-        bridge._on_message({"event": "calibration_prompt", "data": {"text": "先读这句话。", "seconds": 13}})
-        self.assertEqual(bridge.calibrationScript, "先读这句话。")
-        self.assertEqual(bridge.calibrationPromptSeconds, 13)
-        bridge._on_message({"event": "calibration_progress", "data": {"done": 1, "total": 4}})
-        self.assertEqual(bridge.calibrationStage, "processing")
-        self.assertEqual(bridge.calibrationProgress, 0.25)
-        bridge._on_message({"event": "calibration_result", "data": {
-            "status": "needs_listening", "candidates": [{"id": "a"}, {"id": "b"}, {"id": "c"}],
-        }})
-        self.assertEqual(bridge.calibrationChoices, ["a", "b"])
-        bridge.applyCalibration("a")
-        self.assertEqual(bridge._command.call_count, 1)
-
-        bridge._on_message({"event": "status", "data": {"state": "idle", "operation": ""}})
-        bridge.playCalibration("b")
-        bridge._command.assert_called_with("calibration_play", {"id": "b", "output": 3})
-        bridge._on_message({"event": "status", "data": {"state": "preparing", "operation": "calibration_play"}})
-        bridge._on_message({"event": "status", "data": {"state": "idle", "operation": ""}})
-        self.assertEqual(bridge.calibrationPlaying, "")
-        bridge.applyCalibration("b")
-        bridge._command.assert_called_with("calibration_confirm", {"id": "b"})
-        bridge._pending[101] = ("calibration_confirm", 0)
-        bridge._on_message({"id": 101, "ok": True, "result": {}})
-        self.assertEqual(bridge.calibrationStage, "closed")
-        self.assertTrue(bridge.canStart)
-
-    def test_cancelled_calibration_ignores_in_flight_results(self):
-        bridge = StudioBridge(Path(self.directory.name))
-        self.addCleanup(bridge.deleteLater)
+    def test_imported_reference_can_be_file_only(self):
+        bridge = self.bridge
+        bridge.preview = False
         bridge._connected = True
-        bridge._calibration_stage = "processing"
+        bridge._capabilities["voice_import"] = True
         bridge._command = Mock(return_value=True)
-        bridge._on_message({"event": "status", "data": {"state": "preparing", "operation": "calibrate"}})
-        bridge.cancelCalibration(False)
-        bridge._command.assert_called_once_with("stop")
-        bridge._on_message({"event": "calibration_result", "data": {
-            "status": "needs_listening", "candidates": [{"id": "a"}],
+        reference = str(Path(self.directory.name) / "参考录音.wav")
+        with patch("voxsolo.frontend.bridge.QFileDialog.getOpenFileName", return_value=(reference, "")):
+            bridge.importVoice()
+        bridge._command.assert_called_once_with("import_voice", {"path": reference})
+        self.assertEqual(bridge.busyOperation, "import_voice")
+
+        imported = {"id": "imported", "name": "自定义音色", "live": False, "file": True}
+        bridge._on_message({"event": "voices_imported", "data": {
+            "voices": [*bridge.voices, imported], "selected": "imported",
         }})
-        self.assertEqual(bridge.calibrationStage, "cancelling")
-        self.assertEqual(bridge.calibrationChoices, [])
         bridge._on_message({"event": "status", "data": {"state": "idle", "operation": ""}})
-        self.assertEqual(bridge.calibrationStage, "closed")
+        bridge.setVoice("imported")
+        self.assertEqual(bridge.voiceId, "ssb0009")
+        self.assertEqual(bridge.fileConversion["voiceId"], "imported")
+
+    def test_file_only_worker_disables_live_controls(self):
+        self.bridge._capabilities["live_conversion"] = False
+        self.bridge._command = Mock(return_value=True)
+        self.bridge.toggleSession()
+        self.assertFalse(self.bridge.canStart)
+        self.assertEqual(self.bridge.liveEngine, "")
+        self.assertEqual(self.bridge.fileEngine, "Seed-VC v2")
+        self.bridge._command.assert_not_called()
 
 
 if __name__ == "__main__":

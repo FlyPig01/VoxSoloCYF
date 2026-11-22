@@ -1,106 +1,45 @@
-"""Route one open microphone to one virtual endpoint with optional conversion."""
+"""Pace conversion with the input stream while keeping audio callbacks short."""
 
 from collections import deque
 from contextlib import ExitStack
-from threading import Lock
-from time import perf_counter
+from math import ceil
+from threading import Event
+from time import perf_counter, sleep
 
 import numpy as np
 
 from .buffer import PcmBuffer
 
 RATE = 48000
-RAW_BLOCK_MS = 20
-RAW = "raw"
-CONVERTED = "converted"
-SOURCES = (RAW, CONVERTED)
+OUTPUT_DRAIN_SECONDS = 0.2
 
 
 class LiveSession:
-    def __init__(self, audio, engine, block_ms, cancelled, emit, *, source=CONVERTED,
-                 prepare_engine=None, release_engine=None):
+    def __init__(self, audio, engine, block_ms, cancelled, emit):
         self.audio = audio
         self.engine = engine
         self.block_ms = block_ms
         self.cancelled = cancelled
         self.emit = emit
-        self.prepare_engine = prepare_engine
-        self.release_engine = release_engine
-        self.source = source
-        self.frames = self.frame_count(source)
+        self.frames = RATE * block_ms // 1000
+        self.variable_output = getattr(engine, "variable_output", False) is True
         self.input = PcmBuffer(3 * self.frames)
         self.outputs = []
         self.input_overflows = 0
         self.durations = deque(maxlen=8192)
         self.blocks = 0
         self.pitch = None
-        self.route_lock = Lock()
-        self.generation = 0
-        self.prepared_generation = -1
-        self.active_generation = -1
-
-    def frame_count(self, source):
-        block_ms = RAW_BLOCK_MS if source == RAW else self.block_ms
-        return RATE * block_ms // 1000
-
-    def switch_source(self, source):
-        """Fence the old mode before acknowledging the switch on the control pipe."""
-        if source not in SOURCES:
-            raise ValueError("请选择原声或变声")
-        with self.route_lock:
-            if self.cancelled.is_set():
-                raise RuntimeError("音频会话正在停止")
-            if self.source == source:
-                return
-            self.source = source
-            self.generation += 1
-            self.frames = self.frame_count(source)
-            self.input = PcmBuffer(3 * self.frames)
-            for _, sink in self.outputs:
-                sink.reset(self.frames, source)
-            self.input_overflows = 0
-            self.durations.clear()
-            self.blocks = 0
-            self.emit("route", {"source": source, "phase": "starting"})
-
-    def _prepare(self, source, generation):
-        if source == RAW:
-            self.engine = None
-            if self.release_engine is not None:
-                self.release_engine()
-        elif self.engine is None:
-            if self.prepare_engine is None:
-                raise RuntimeError("变声引擎不可用")
-            self.engine = self.prepare_engine()
-        elif generation:
-            self.engine.reset()
-        with self.route_lock:
-            if self.generation == generation and not self.cancelled.is_set():
-                if source == CONVERTED and self.engine is None:
-                    raise RuntimeError("变声引擎不可用")
-                self.prepared_generation = generation
+        self.drift_budget_window = ceil(2000 / block_ms)
+        self.drift_breaches = deque(maxlen=self.drift_budget_window)
 
     def push_input(self, data, overflow):
-        with self.route_lock:
-            if self.prepared_generation == self.generation and not self.cancelled.is_set():
-                self.input_overflows += int(overflow)
-                self.input.write(data)
-
-    def fill_output(self, sink, target, underflow):
-        with self.route_lock:
-            if self.prepared_generation == self.generation and not self.cancelled.is_set():
-                sink.fill(target, underflow)
-            else:
-                target.fill(0)
-
-    def _mute(self):
-        with self.route_lock:
-            self.prepared_generation = -1
+        self.input_overflows += int(overflow)
+        self.input.write(data)
 
     def stats(self):
         timings = tuple(self.durations)
-        return {
-            "block_ms": self.frames * 1000 // RATE,
+        stats = {
+            "block_ms": self.block_ms,
             "blocks": self.blocks,
             "processing_p50_ms": round(float(np.percentile(timings, 50)), 2) if timings else 0.0,
             "processing_p95_ms": round(float(np.percentile(timings, 95)), 2) if timings else 0.0,
@@ -112,33 +51,52 @@ class LiveSession:
             "dropped_frames": self.input.dropped + sum(sink.buffer.dropped for _, sink in self.outputs),
             "input_overflows": self.input_overflows,
             "output_underflows": sum(sink.underflow for _, sink in self.outputs),
-            **(self.engine.memory_stats() if self.engine is not None else {
-                "allocated_bytes": 0, "reserved_bytes": 0,
-                "peak_allocated_bytes": 0, "peak_reserved_bytes": 0,
-            }),
+            **self.engine.memory_stats(),
         }
+        diagnostics = getattr(self.engine, "pitch_diagnostics", None)
+        if diagnostics is not None:
+            pitch = diagnostics()
+            if isinstance(pitch, dict):
+                stats["pitch_control"] = pitch
+        return stats
+
+    def _check_pitch_budget(self, elapsed_ms):
+        if getattr(self.engine, "pitch_drift_active", False) is not True:
+            return
+        self.drift_breaches.append(elapsed_ms >= self.block_ms * 0.8)
+        # Ignore one-off stalls. Retreat only after a complete two-second
+        # rolling interval in which at least one quarter of blocks ran late.
+        if (len(self.drift_breaches) == self.drift_budget_window
+                and sum(self.drift_breaches) >= ceil(self.drift_budget_window / 4)):
+            self.engine.limit_pitch_drift()
+
+    def _mute_and_drain(self):
+        self.cancelled.set()
+        # Keep emitting zeros briefly so the virtual endpoint clears its queued audio.
+        if any(stream.active and sink.first_output.is_set() for stream, sink in self.outputs):
+            sleep(OUTPUT_DRAIN_SECONDS)
 
     def run(self, input_device, output_device, monitor_device, ready):
-        block = None
-        prepared = -1
+        block = np.empty(self.frames, dtype=np.float32)
         first_output_reported = False
         try:
             with ExitStack() as stack:
-                capture = stack.enter_context(self.audio.capture(input_device, self.push_input))
+                source = stack.enter_context(self.audio.capture(input_device, self.push_input))
                 for device in dict.fromkeys((output_device, monitor_device)):
                     if device is None:
                         continue
-                    with self.route_lock:
-                        sink = OutputBuffer(self.frames, self.source)
-
-                    def produce(target, underflow, output=sink):
-                        self.fill_output(output, target, underflow)
-
-                    playback = stack.enter_context(self.audio.playback(device, produce))
-                    with self.route_lock:
-                        sink.reset(self.frames, self.source)
-                        self.outputs.append((playback, sink))
-                stack.callback(self._mute)
+                    if self.variable_output:
+                        sink = OutputBuffer(
+                            self.frames, self.cancelled,
+                            prime_frames=RATE * self.engine.output_prime_ms // 1000,
+                            capacity_frames=RATE * self.engine.output_capacity_ms // 1000,
+                        )
+                    else:
+                        sink = OutputBuffer(self.frames, self.cancelled)
+                    playback = stack.enter_context(self.audio.playback(device, sink.fill))
+                    self.outputs.append((playback, sink))
+                # Mute even on a processing error, before either device starts closing.
+                stack.callback(self._mute_and_drain)
                 if self.cancelled.is_set():
                     return
                 ready()
@@ -146,46 +104,36 @@ class LiveSession:
                 last_update = perf_counter()
                 last_block = last_update
                 while not self.cancelled.is_set():
-                    if not capture.active or any(not stream.active for stream, _ in self.outputs):
+                    if not source.active or any(not stream.active for stream, _ in self.outputs):
                         raise RuntimeError("音频设备已断开，请重新选择设备")
-                    with self.route_lock:
-                        generation, source, frames = self.generation, self.source, self.frames
-                        if generation == prepared:
-                            has_block = self.input.read_into(block, exact=True)
-                            if self.active_generation != generation and self.outputs[0][1].first_output:
-                                self.active_generation = generation
-                                self.emit("route", {"source": source, "phase": "active"})
-                                if not first_output_reported:
-                                    first_output_reported = True
-                                    self.emit("stage", {"stage": "first_audio", "status": "complete",
-                                                         "elapsed_ms": round((perf_counter() - audio_ready_at) * 1000, 2),
-                                                         "message": "首段音频已输出"})
-                    if generation != prepared:
-                        self._prepare(source, generation)
-                        prepared = generation
-                        block = np.empty(frames, dtype=np.float32)
+                    if self.input.read_into(block, exact=True):
                         last_block = perf_counter()
-                        continue
-                    if has_block:
-                        last_block = perf_counter()
+                        pitch = self.pitch
+                        if pitch is not None:
+                            self.engine.set_pitch(pitch)
                         started = perf_counter()
-                        result = block
-                        if source == CONVERTED:
-                            if self.pitch is not None:
-                                self.engine.set_pitch(self.pitch)
-                            result = self.engine.process(block)
-                        if result.shape != block.shape or not np.isfinite(result).all():
-                            raise RuntimeError("音频处理中出现无效数据，已停止输出")
+                        result = self.engine.process(block)
+                        if self.cancelled.is_set():
+                            return
+                        shape_invalid = result.ndim != 1 if self.variable_output else result.shape != block.shape
+                        if shape_invalid or not np.isfinite(result).all():
+                            raise RuntimeError("转换引擎返回了无效的音频块")
                         np.clip(result, -1.0, 1.0, out=result)
-                        with self.route_lock:
-                            if generation != self.generation or self.cancelled.is_set():
-                                continue
-                            self.durations.append((perf_counter() - started) * 1000)
-                            self.blocks += 1
+                        elapsed_ms = (perf_counter() - started) * 1000
+                        self.durations.append(elapsed_ms)
+                        self._check_pitch_budget(elapsed_ms)
+                        self.blocks += 1
+                        if len(result):
                             for _, sink in self.outputs:
                                 sink.buffer.write(result)
-                            self.emit("levels", {"input": float(np.max(np.abs(block))),
-                                                 "output": float(np.max(np.abs(result)))})
+                        input_level = float(np.max(np.abs(block)))
+                        output_level = float(np.max(np.abs(result))) if len(result) else 0.0
+                        self.emit("levels", {"input": input_level, "output": output_level})
+                        if not first_output_reported and any(sink.first_output.is_set() for _, sink in self.outputs):
+                            first_output_reported = True
+                            self.emit("stage", {"stage": "first_audio", "status": "complete",
+                                                 "elapsed_ms": round((perf_counter() - audio_ready_at) * 1000, 2),
+                                                 "message": "首段变声音频已输出"})
                     elif perf_counter() - last_block > 3:
                         raise RuntimeError("采集设备未继续送出样本，请检查麦克风")
                     else:
@@ -198,19 +146,19 @@ class LiveSession:
 
 
 class OutputBuffer:
-    def __init__(self, block_frames, source):
-        self.reset(block_frames, source)
-
-    def reset(self, block_frames, source):
-        self.buffer = PcmBuffer(3 * block_frames)
-        self.prime_frames = block_frames + RATE // (100 if source == RAW else 20)
+    def __init__(self, block_frames, cancelled, *, prime_frames=None, capacity_frames=None):
+        self.buffer = PcmBuffer(capacity_frames if capacity_frames is not None else 3 * block_frames)
+        self.cancelled = cancelled
+        self.prime_frames = prime_frames if prime_frames is not None else block_frames + RATE // 20
         self.ready = False
         self.underrun = 0
         self.underflow = 0
-        self.first_output = False
+        self.first_output = Event()
 
     def fill(self, target, underflow):
         target.fill(0)
+        if self.cancelled.is_set():
+            return
         # Leave one small reserve for host scheduling jitter and independent clocks.
         if not self.ready and self.buffer.available < self.prime_frames:
             return
@@ -218,7 +166,7 @@ class OutputBuffer:
         self.underflow += int(underflow)
         count = self.buffer.read_into(target)
         if count:
-            self.first_output = True
+            self.first_output.set()
         if count < len(target):
             self.underrun += len(target) - count
             self.ready = False

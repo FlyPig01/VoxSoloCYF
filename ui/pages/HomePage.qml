@@ -15,26 +15,25 @@ Item {
 
     readonly property bool running: vm.busyOperation === "start" && vm.state === "running"
     readonly property bool preparing: vm.busyOperation === "start" && vm.state === "preparing"
-    readonly property bool needsDevices: vm.needsDevices
+    readonly property bool needsDevices: vm.liveAvailable && vm.needsDevices
     readonly property bool transitioning: vm.state === "cancelling" || vm.state === "stopping"
     readonly property bool routeLocked: vm.state !== "idle" && vm.state !== "error"
     readonly property bool hasCable: vm.cableDevice >= 0
 
-    CalibrationDialog { id: calibration; vm: page.vm }
-
     function actionName() {
         if (preparing) return qsTr("取消启动");
-        if (running) return vm.canUseConverted ? qsTr("开始变声") : qsTr("停止输出");
+        if (running) return qsTr("停止变声");
         if (transitioning) return vm.state === "cancelling" ? qsTr("正在取消启动") : qsTr("正在停止");
         if (vm.state === "loading") return qsTr("正在连接声音引擎");
         if (vm.state === "error" && !vm.connected) return qsTr("重新连接");
+        if (vm.connected && !vm.liveAvailable) return qsTr("实时变声暂不可用");
         if (needsDevices) return qsTr("设置设备");
         return qsTr("开始变声");
     }
 
     function actionIcon() {
         if (preparing) return "cancel";
-        if (running) return vm.canUseConverted ? "play" : "stop";
+        if (running) return "stop";
         if (transitioning) return vm.state === "cancelling" ? "cancel" : "stop";
         if (vm.state === "error" && !vm.connected) return "retry";
         if (needsDevices) return "settings";
@@ -119,7 +118,7 @@ Item {
                                     Layout.preferredHeight: 16
                                 }
                                 Text {
-                                    text: qsTr("当前模型")
+                                    text: qsTr("当前音色")
                                     color: "#C7E6D9"
                                     font.pixelSize: T.Theme.fontLabel
                                 }
@@ -136,9 +135,9 @@ Item {
                                 elide: Text.ElideRight
                             }
                             Text {
-                                visible: page.vm.voiceId.length > 0
+                                visible: text.length > 0
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "RVC v2"
+                                text: page.vm.liveEngine
                                 color: "#C7E6D9"
                                 font.pixelSize: T.Theme.fontCaption
                             }
@@ -229,41 +228,9 @@ Item {
                         }
                     }
 
-                    RowLayout {
-                        Layout.alignment: Qt.AlignHCenter
-                        spacing: T.Theme.spaceSmall
-
-                        StudioButton {
-                            objectName: "rawSessionButton"
-                            visible: page.vm.capabilities.live_sources === true && page.vm.routeSource !== "raw"
-                            text: page.vm.routeSource === "converted" ? qsTr("切回原声") : qsTr("原声直通")
-                            iconName: "microphone"
-                            enabled: page.vm.canUseRaw
-                            onClicked: page.vm.useRaw()
-                        }
-                        StudioButton {
-                            objectName: "stopRawSessionButton"
-                            visible: page.running && page.vm.canUseConverted
-                            text: qsTr("停止输出")
-                            iconName: "stop"
-                            enabled: page.vm.canStop
-                            onClicked: page.vm.stopOutput()
-                        }
-                        StudioButton {
-                            objectName: "openCalibrationButton"
-                            text: qsTr("一键调整音色")
-                            iconName: "tune"
-                            visible: page.vm.calibrationAvailable
-                            enabled: page.vm.canOpenCalibration
-                            onClicked: {
-                                if (page.vm.openCalibration())
-                                    calibration.open()
-                            }
-                        }
-                    }
-
                     Panel {
                         Layout.fillWidth: true
+                        visible: page.vm.liveAvailable
                         implicitHeight: monitorColumn.implicitHeight + 2 * T.Theme.spaceMedium
                         ColumnLayout {
                             id: monitorColumn
@@ -293,6 +260,7 @@ Item {
                     Panel {
                         Layout.fillWidth: true
                         implicitHeight: 44
+                        visible: page.vm.liveAvailable
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: T.Theme.spaceMedium

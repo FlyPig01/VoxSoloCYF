@@ -6,7 +6,6 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
-import zipfile
 
 spec = importlib.util.spec_from_file_location("release_bundle", Path(__file__).with_name("release_bundle.py"))
 release = importlib.util.module_from_spec(spec)
@@ -21,18 +20,29 @@ class ReleaseTransactions(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def bundle(self, name: str, build_id: str) -> Path:
+    def bundle(self, name: str, build_id: str, *, rvc: bool = False) -> Path:
         root = self.root / name
         root.mkdir()
-        for relative, value in (
+        files = [
             ("VoxSoloCYF.exe", build_id + "-gui"),
             ("worker/VoxSoloWorker.exe", build_id + "-worker"),
-            ("models/voices/p231/voice.pth", build_id + "-default-model"),
-            ("models/voices/p231/voice.index", build_id + "-default-index"),
-        ):
+        ]
+        if rvc:
+            files += [
+                ("models/voices/p231/voice.pth", build_id + "-default-model"),
+                ("models/voices/p231/voice.index", build_id + "-default-index"),
+            ]
+        else:
+            files += [
+                ("models/voices/ssb0009/reference.wav", build_id + "-default-reference"),
+                ("models/voices/ssb0009/speaker.npy", build_id + "-default-speaker"),
+            ]
+        for relative, value in files:
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(value)
+        if rvc:
+            release.write_json(root / "licenses/voice-assets.json", {"upstream_revision": "legacy-rvc-fixture"})
         context = dict(application="VoxSoloCYF", product_version="0.1.0", build_id=build_id,
                        protocol_version=1, source_revision="fixture", source_dirty=False)
         for component, path in (("frontend", "ui-runtime/build-info.json"), ("worker", "worker/runtime/build-info.json")):
@@ -41,7 +51,7 @@ class ReleaseTransactions(unittest.TestCase):
         return root
 
     def test_upgrade_preserves_data_and_customized_voices_without_backup(self):
-        installed = self.bundle("VoxSoloCYF", "old")
+        installed = self.bundle("VoxSoloCYF", "old", rvc=True)
         candidate = self.bundle("candidate", "new")
         release.write_json(installed / "data/settings.json", {"selected_input": "my-microphone"})
         (installed / "models/voices/p231/voice.pth").write_text("my-customized-default")
@@ -53,10 +63,12 @@ class ReleaseTransactions(unittest.TestCase):
 
         release.publish(candidate, installed, probe=lambda _: None)
         self.assertEqual((installed / "VoxSoloCYF.exe").read_text(), "new-gui")
-        self.assertEqual((installed / "models/voices/p231/voice.pth").read_text(), "my-customized-default")
+        self.assertEqual((installed / "data/legacy-rvc-voices/p231/voice.pth").read_text(), "my-customized-default")
         # Whole-folder preservation keeps the user's model paired with its old index.
-        self.assertEqual((installed / "models/voices/p231/voice.index").read_text(), "old-default-index")
-        self.assertEqual((installed / "models/voices/my-own-voice/voice.pth").read_text(), "imported")
+        self.assertEqual((installed / "data/legacy-rvc-voices/p231/voice.index").read_text(), "old-default-index")
+        self.assertEqual((installed / "data/legacy-rvc-voices/my-own-voice/voice.pth").read_text(), "imported")
+        self.assertEqual((installed / "models/voices/ssb0009/reference.wav").read_text(), "new-default-reference")
+        self.assertFalse((installed / "models/voices/p231").exists())
         self.assertFalse((self.root / ".rollback").exists())
         self.assertFalse((self.root / ".failed").exists())
         self.assertFalse((self.root / ".voxsolo-release-state.json").exists())
@@ -116,35 +128,12 @@ class ReleaseTransactions(unittest.TestCase):
         self.assertEqual((installed / "VoxSoloCYF.exe").read_text(), "legacy-gui")
         self.assertTrue(candidate.is_dir())
 
-    def test_clean_archive_excludes_settings_and_recordings(self):
+    def test_unchanged_rvc_model_is_retired(self):
+        installed = self.bundle("VoxSoloCYF", "old", rvc=True)
         candidate = self.bundle("candidate", "new")
-        release.candidate_check(candidate, probe=lambda _: None)
-        release.write_json(candidate / "data/settings.json", {"private": True})
-        recording = candidate / "data/recordings/my-voice.wav"
-        recording.parent.mkdir()
-        recording.write_bytes(b"private audio")
-        output = self.root / "VoxSoloCYF.zip"
-        measured = release.archive(candidate, output)
-        with zipfile.ZipFile(output) as bundle:
-            self.assertIn("VoxSoloCYF/VoxSoloCYF.exe", bundle.namelist())
-            self.assertFalse(any("/data/" in name for name in bundle.namelist()))
-        self.assertEqual(measured["bytes"], output.stat().st_size)
-
-    def test_archive_is_blocked_until_real_release_check_passes(self):
-        candidate = self.bundle("candidate", "new")
-        output = self.root / "must-not-exist.zip"
-        with self.assertRaisesRegex(RuntimeError, "must pass"):
-            release.archive(candidate, output)
-        self.assertFalse(output.exists())
-
-        def failed_probe(_):
-            raise RuntimeError("missing frozen dependency")
-
-        with self.assertRaisesRegex(RuntimeError, "frozen dependency"):
-            release.candidate_check(candidate, probe=failed_probe)
-        with self.assertRaises(RuntimeError):
-            release.archive(candidate, output)
-        self.assertFalse(output.exists())
+        release.publish(candidate, installed, probe=lambda _: None)
+        self.assertFalse((installed / "data/legacy-rvc-voices/p231").exists())
+        self.assertFalse((installed / "models/voices/p231").exists())
 
     def test_source_snapshot_captures_new_import_and_isolated_qml(self):
         repo = self.root / "repo"

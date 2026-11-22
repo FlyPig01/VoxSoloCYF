@@ -13,6 +13,19 @@
 *.index
 *.safetensors
 *.whl
+*.onnx
+*.npy
+*.npz
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.aac
+*.ogg
+*.mp4
+*.exe
+*.msi
+*.zip
 
 # Python caches and machine-local files
 __pycache__/

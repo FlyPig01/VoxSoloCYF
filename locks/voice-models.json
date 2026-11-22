@@ -1,0 +1,204 @@
+{
+  "upstream": {
+    "seed_vc": "51383efd921027683c89e5348211d93ff12ac2a8",
+    "meanvc2": "13acf84c1bf135ea5edad9c245b345289b06b33e"
+  },
+  "models": [
+    {
+      "source": ".work/seed-vc-probe/weights/Plachta/Seed-VC/v2/cfm_small.pth",
+      "destination": "base/seed-vc-v2/Plachta/Seed-VC/v2/cfm_small.pth",
+      "sha256": "73ae18615dc8cb01710086629973198226dedc63ebeaab0aee17863d767b3474",
+      "repository": "Plachta/Seed-VC",
+      "revision": "257283f9f41585055e8f858fba4fd044e5caed6e"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/Plachta/ASTRAL-quantization/bsq2048/bsq2048_light.pth",
+      "destination": "base/seed-vc-v2/Plachta/ASTRAL-quantization/bsq2048/bsq2048_light.pth",
+      "sha256": "d7953115a60609c72a50bc79e88aa7248ffd4444b3912f89e8375ec1c6485fc6",
+      "repository": "Plachta/ASTRAL-quantization",
+      "revision": "4a2e9679f76eb03753adc8c503e3c23bb9c22f26"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/nvidia/bigvgan_v2_22khz_80band_256x/config.json",
+      "destination": "base/seed-vc-v2/nvidia/bigvgan_v2_22khz_80band_256x/config.json",
+      "sha256": "88a1f47acf747db0b21e97a389d838566147f7a5464583ff5c8d819d870f03ee",
+      "repository": "nvidia/bigvgan_v2_22khz_80band_256x",
+      "revision": "633ff708ed5b74903e86ff1298cf4a98e921c513"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/nvidia/bigvgan_v2_22khz_80band_256x/bigvgan_generator.pt",
+      "destination": "base/seed-vc-v2/nvidia/bigvgan_v2_22khz_80band_256x/bigvgan_generator.pt",
+      "sha256": "e95ba25972d3de0628d99cd156e9315a9c018899bf739988959ebe3544080ced",
+      "repository": "nvidia/bigvgan_v2_22khz_80band_256x",
+      "revision": "633ff708ed5b74903e86ff1298cf4a98e921c513"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/facebook/hubert-large-ll60k/config.json",
+      "destination": "base/seed-vc-v2/facebook/hubert-large-ll60k/config.json",
+      "sha256": "52e48f7f44bf7f1be327cc3e82368681acf0cc8c5538d757eae9e6685bfe2b16",
+      "repository": "facebook/hubert-large-ll60k",
+      "revision": "ff022d095678a2995f3c49bab18a96a9e553f782"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/facebook/hubert-large-ll60k/preprocessor_config.json",
+      "destination": "base/seed-vc-v2/facebook/hubert-large-ll60k/preprocessor_config.json",
+      "sha256": "a2254a5b58f72cd4de3632f8eee64f3f098b7c1402128d2f419e7d00ae13e335",
+      "repository": "facebook/hubert-large-ll60k",
+      "revision": "ff022d095678a2995f3c49bab18a96a9e553f782"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/facebook/hubert-large-ll60k/pytorch_model.bin",
+      "destination": "base/seed-vc-v2/facebook/hubert-large-ll60k/pytorch_model.bin",
+      "sha256": "45a299050945479a68cffe2ab7a63fd08931718ba18f05a42dbb86a5164178e0",
+      "repository": "facebook/hubert-large-ll60k",
+      "revision": "ff022d095678a2995f3c49bab18a96a9e553f782"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/openai/whisper-small/config.json",
+      "destination": "base/seed-vc-v2/openai/whisper-small/config.json",
+      "sha256": "e6a2b489da1b5aed65a8eb8d1e7466fa867ad5643a8bc138ba708bd56b2875c4",
+      "repository": "openai/whisper-small",
+      "revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/openai/whisper-small/tokenizer.json",
+      "destination": "base/seed-vc-v2/openai/whisper-small/tokenizer.json",
+      "sha256": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+      "repository": "openai/whisper-small",
+      "revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/openai/whisper-small/tokenizer_config.json",
+      "destination": "base/seed-vc-v2/openai/whisper-small/tokenizer_config.json",
+      "sha256": "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce",
+      "repository": "openai/whisper-small",
+      "revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/openai/whisper-small/added_tokens.json",
+      "destination": "base/seed-vc-v2/openai/whisper-small/added_tokens.json",
+      "sha256": "9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1",
+      "repository": "openai/whisper-small",
+      "revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/openai/whisper-small/merges.txt",
+      "destination": "base/seed-vc-v2/openai/whisper-small/merges.txt",
+      "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6",
+      "repository": "openai/whisper-small",
+      "revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/openai/whisper-small/vocab.json",
+      "destination": "base/seed-vc-v2/openai/whisper-small/vocab.json",
+      "sha256": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9",
+      "repository": "openai/whisper-small",
+      "revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+    },
+    {
+      "source": ".work/seed-vc-probe/weights/openai/whisper-small/special_tokens_map.json",
+      "destination": "base/seed-vc-v2/openai/whisper-small/special_tokens_map.json",
+      "sha256": "e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691",
+      "repository": "openai/whisper-small",
+      "revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+    },
+    {
+      "source": ".work/seed-vc-probe/upstream/campplus_cn_common.bin",
+      "destination": "base/seed-vc-v2/funasr/campplus/campplus_cn_common.bin",
+      "sha256": "3388cf5fd3493c9ac9c69851d8e7a8badcfb4f3dc631020c4961371646d5ada8",
+      "repository": "funasr/campplus",
+      "revision": "e4b6ede7ce16997aff4ae69fbca1f0175e2afede"
+    },
+    {
+      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/ckpts/vocos/vocos.pt",
+      "destination": "base/meanvc2/ckpts/vocos/vocos.pt",
+      "sha256": "df1f2ba9f7ac35c96832579421ee1ed913a68c3a1d2f8a6536739f902f194a93",
+      "repository": "ASLP-lab/MeanVC2",
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486"
+    },
+    {
+      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/ckpts/pretrained_models/meanvc2_40ms_40ms.safetensors",
+      "destination": "base/meanvc2/ckpts/pretrained_models/meanvc2_40ms_40ms.safetensors",
+      "sha256": "01caafec9a3991a5514df9412952d24ae3370406358a01e20e03df41f2f5d515",
+      "repository": "ASLP-lab/MeanVC2",
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
+      "mode": "40ms"
+    },
+    {
+      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/preprocess/ckpts/fastu2pp_80ms.pt",
+      "destination": "base/meanvc2/preprocess/ckpts/fastu2pp_80ms.pt",
+      "sha256": "4338739bd13e0f7718276373e9547ce1f9aa02ec0867452860df9e837f90e4d2",
+      "repository": "ASLP-lab/MeanVC2",
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
+      "mode": "40ms"
+    },
+    {
+      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/src/config/config_40ms_40ms.json",
+      "destination": "base/meanvc2/src/config/config_40ms_40ms.json",
+      "sha256": "1207e631961b8b0a983f248b77dee0d9b8441c521c8955ffbec89d251064ba43",
+      "repository": "ASLP-lab/MeanVC2",
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
+      "mode": "40ms"
+    },
+    {
+      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/ckpts/pretrained_models/meanvc2_120ms_40ms.safetensors",
+      "destination": "base/meanvc2/ckpts/pretrained_models/meanvc2_120ms_40ms.safetensors",
+      "sha256": "04ea21a4fb55400469e6004ae842c3e7f059f759e92946fb95123418cad5d818",
+      "repository": "ASLP-lab/MeanVC2",
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
+      "mode": "120ms"
+    },
+    {
+      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/preprocess/ckpts/fastu2pp_160ms.pt",
+      "destination": "base/meanvc2/preprocess/ckpts/fastu2pp_160ms.pt",
+      "sha256": "9a372c1b7178f564a15da1cd36901d7d0c9081a2fabf53cb6cc0d971deca4928",
+      "repository": "ASLP-lab/MeanVC2",
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
+      "mode": "120ms"
+    },
+    {
+      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/src/config/config_120ms_40ms.json",
+      "destination": "base/meanvc2/src/config/config_120ms_40ms.json",
+      "sha256": "7c5a07dea3ec1180f79a9f01fe55f5c3bd09d219ed0936d4ea178c116b295d49",
+      "repository": "ASLP-lab/MeanVC2",
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
+      "mode": "120ms"
+    }
+  ],
+  "voices": [
+    {
+      "id": "ssb0009",
+      "name": "普通话女声一",
+      "description": "AISHELL-3 普通话参考音色",
+      "source": "AISHELL-3 SSB0009 · https://www.openslr.org/93/",
+      "license": "Apache-2.0",
+      "files": {
+        "reference.wav": {
+          "source": ".work/voice-reference-probe/SSB0009-15s.wav",
+          "sha256": "6b265d4a0b28120413e95ccf3073c98ab167da6d8378e584948ac67e21d159a1"
+        },
+        "speaker.npy": {
+          "source": ".work/meanvc2-probe/embeddings/SSB0009-15s.npy",
+          "sha256": "5764416a610b1ad73a1f236a9d63a518d4b7a9cf16d899541a4c9318234ae934"
+        }
+      }
+    },
+    {
+      "id": "ssb1711",
+      "name": "普通话女声二",
+      "description": "AISHELL-3 普通话参考音色",
+      "source": "AISHELL-3 SSB1711 · https://www.openslr.org/93/",
+      "license": "Apache-2.0",
+      "files": {
+        "reference.wav": {
+          "source": ".work/voice-reference-probe/SSB1711-15s.wav",
+          "sha256": "40d36a1d6daa08b0526959c22ccd42d0406b690bf74f715cb9218b3de0f357c8"
+        },
+        "speaker.npy": {
+          "source": ".work/meanvc2-probe/embeddings/SSB1711-15s.npy",
+          "sha256": "b080583ad176e5578464d575e9e67c6ebab20906f2ba9bee9dcc17d7d4804f7f"
+        }
+      }
+    }
+  ]
+}

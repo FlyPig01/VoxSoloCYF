@@ -9,15 +9,6 @@ Item {
     objectName: "settingsPage"
     required property var vm
     readonly property bool adjustable: ["running", "preparing", "cancelling", "stopping", "loading"].indexOf(vm.state) < 0
-    readonly property bool pitchAdjustable: ["idle", "error", "running"].indexOf(vm.state) >= 0
-
-    function supportedBlocks() {
-        var values = vm.supportedBlocks !== undefined ? vm.supportedBlocks : [250];
-        var result = [];
-        for (var i = 0; i < values.length; ++i)
-            result.push({id:values[i],name:values[i] + " ms"});
-        return result;
-    }
     function metric(key, digits) {
         var value = vm.stats[key];
         return value === undefined || value === null ? "—" : Number(value).toFixed(digits || 0);
@@ -178,47 +169,6 @@ Item {
                     }
                 }
                 Panel {
-                    Layout.fillWidth: true; implicitHeight: soundColumn.implicitHeight + 46
-                    ColumnLayout {
-                        id: soundColumn
-                        anchors.fill: parent; anchors.margins: 23; spacing: 17
-                        RowLayout {
-                            Glyph { name: "wave"; stroke: T.Theme.accent; width: 19; height: 19 }
-                            Text { text: qsTr("声音"); color: T.Theme.text; font.pixelSize: T.Theme.fontSection; font.weight: Font.DemiBold }
-                        }
-                        RowLayout {
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                Text { text: qsTr("变声音高"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody }
-                                Text {
-                                    text: qsTr("0 保持原音高；正值升高，负值降低。12 个半音约为一个八度，不改变音量。")
-                                    color: T.Theme.secondary
-                                    font.pixelSize: T.Theme.fontCaption
-                                    wrapMode: Text.Wrap
-                                    Layout.fillWidth: true
-                                }
-                            }
-                            Slider {
-                                id: pitch
-                                from: -12; to: 12; stepSize: 1; value: page.vm.pitch
-                                enabled: page.pitchAdjustable
-                                Layout.preferredWidth: 215
-                                onMoved: page.vm.setPitch(Math.round(value))
-                                background: Rectangle { x: pitch.leftPadding; y: pitch.topPadding + pitch.availableHeight / 2 - 2; width: pitch.availableWidth; height: 4; radius: 2; color: "#DFE8E3"; Rectangle { width: pitch.visualPosition * parent.width; height: parent.height; radius: 2; color: T.Theme.accent } }
-                                handle: Rectangle { x: pitch.leftPadding + pitch.visualPosition * (pitch.availableWidth - width); y: pitch.topPadding + pitch.availableHeight / 2 - height / 2; width: 15; height: 15; radius: 8; color: T.Theme.accent }
-                            }
-                            Text { text: qsTr("%1%2 半音").arg(page.vm.pitch > 0 ? "+" : "").arg(page.vm.pitch); color: T.Theme.accent; font.pixelSize: T.Theme.fontBody; Layout.preferredWidth: 63; horizontalAlignment: Text.AlignRight }
-                        }
-                        Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border }
-                        RowLayout {
-                            Text { text: qsTr("快捷键"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody }
-                            Item { Layout.fillWidth: true }
-                            Text { text: qsTr("尚未开放"); color: T.Theme.muted; font.pixelSize: T.Theme.fontLabel }
-                        }
-                    }
-                }
-                Panel {
                     Layout.fillWidth: true; implicitHeight: dataRow.implicitHeight + 46
                     RowLayout {
                         id: dataRow
@@ -249,12 +199,6 @@ Item {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 20
-                            RowLayout {
-                                ColumnLayout { spacing: T.Theme.spaceTight; Text { text: qsTr("音频块长度"); color: T.Theme.text; font.pixelSize: T.Theme.fontBody } Text { text: qsTr("较小的音频块响应更快，需要更充足的处理余量。"); color: T.Theme.secondary; font.pixelSize: T.Theme.fontCaption; wrapMode: Text.Wrap; Layout.fillWidth: true } }
-                                Item { Layout.fillWidth: true }
-                                DeviceSelect { devices: page.supportedBlocks(); selectedId: page.vm.blockMs; enabled: page.adjustable; implicitWidth: 130; onDeviceSelected: function(id) { page.vm.setBlock(id); } }
-                            }
-                            Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border }
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 28

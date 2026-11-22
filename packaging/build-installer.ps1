@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory = $true)][string] $Bundle,
     [string] $OutputRoot = 'dist\Installer',
-    [string] $Python = '.venv\Scripts\python.exe',
+    [string] $Python,
     [string] $Compiler,
     [string] $LanguageFile
 )
@@ -13,6 +13,12 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $source = (Resolve-Path -LiteralPath $Bundle).Path
 if (-not [IO.Path]::IsPathRooted($OutputRoot)) { $OutputRoot = Join-Path $projectRoot $OutputRoot }
+if (-not $Python) {
+    $Python = '.venv\Scripts\python.exe'
+    if (Test-Path -LiteralPath (Join-Path $projectRoot '.venv\Scripts\voxsolo-python.exe') -PathType Leaf) {
+        $Python = '.venv\Scripts\voxsolo-python.exe'
+    }
+}
 if (-not [IO.Path]::IsPathRooted($Python)) { $Python = Join-Path $projectRoot $Python }
 $output = [IO.Path]::GetFullPath($OutputRoot)
 $pythonPath = [IO.Path]::GetFullPath($Python)
@@ -47,11 +53,12 @@ if ($manifest.files | Where-Object scope -eq 'user_model') {
     throw 'Build the installer from a clean candidate before carrying over locally imported voices.'
 }
 $voices = @(Get-ChildItem -LiteralPath (Join-Path $source 'models\voices') -Force)
-if ($voices.Count -ne 1 -or $voices[0].Name -ne 'p231') {
-    throw 'Only the bundled p231 voice belongs in this installer.'
+$bundledIds = @('ssb0009', 'ssb1711')
+if ($voices.Count -ne $bundledIds.Count -or @($voices | Where-Object { $_.Name -notin $bundledIds }).Count) {
+    throw 'Use a candidate that contains only the two bundled voices.'
 }
-$bundledVoiceFiles = @($manifest.files | Where-Object { $_.path.StartsWith('models/voices/p231/') })
-$actualVoiceFiles = @(Get-ChildItem -LiteralPath $voices[0].FullName -File -Recurse -Force)
+$bundledVoiceFiles = @($manifest.files | Where-Object { $_.path.StartsWith('models/voices/') })
+$actualVoiceFiles = @($voices | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Recurse -Force })
 if ($actualVoiceFiles.Count -ne $bundledVoiceFiles.Count) { throw 'Unexpected files in the bundled voice folder.' }
 foreach ($entry in $bundledVoiceFiles) {
     $file = Join-Path $source $entry.path

@@ -1,4 +1,4 @@
-"""Stage, verify, publish and roll back a complete portable VoxSoloCYF release.
+"""Stage, verify and publish a complete VoxSoloCYF release.
 
 Uses only the standard library. No dependency installation, model downloads,
 registry changes, or audio-device access are performed here.
@@ -16,18 +16,8 @@ import shutil
 import subprocess
 import sys
 import uuid
-import zipfile
 
 PRODUCT = "VoxSoloCYF"
-UPSTREAM_REVISION = "8f2fdbf483955f924b4c87ab34919170d0b704ed"
-MODEL_FILES = (
-    ("hubert_base/config.json", "base/hubert_base/config.json", "0346950779dfb7f9316fa74ed846e2b8a22a08eedfdc5387b73f327cb1a4a7cf"),
-    ("hubert_base/preprocessor_config.json", "base/hubert_base/preprocessor_config.json", "7c1976a680fb7acc757cd36fb08eef878fa36c70b4c9d2d595df9c608bbbbf0e"),
-    ("hubert_base/pytorch_model.bin", "base/hubert_base/pytorch_model.bin", "cc8c20f4b90a520757260197a3ff2505705a7adbd20ad9eeaa4e1a9b38442ef5"),
-    ("rmvpe/rmvpe.pt", "base/rmvpe/rmvpe.pt", "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193"),
-    ("weights/Fp231rmvpe.pth", "voices/p231/voice.pth", "12f819e129c6e48779439e491b85593b8819d094f751c3515ea13be6bd8b5a59"),
-    ("indices/added_IVF1216_Flat_nprobe_1_Fp231rmvpe_v2.index", "voices/p231/voice.index", "14c3a6fb421ed0c77654bb9ed5778307ff0204d7b047b6bbe37922af42f601ab"),
-)
 
 
 def utc() -> str:
@@ -96,7 +86,7 @@ def protocol_version(repo: Path) -> int:
 
 def source_files(repo: Path) -> dict[str, Path]:
     result = {}
-    for directory in ("src", "ui", "packaging/hooks"):
+    for directory in ("src", "ui", "packaging/hooks", "locks"):
         for path in files_in(repo / directory):
             relative = path.relative_to(repo).as_posix()
             if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo") or path.name == "app-icon-preview.png":
@@ -178,43 +168,41 @@ def copy_tree(source: Path, destination: Path) -> None:
     shutil.copytree(source, destination, dirs_exist_ok=True)
 
 
-def stage_models(stage: Path, assets: Path, upstream: Path) -> None:
-    for source, _, expected in MODEL_FILES:
-        if digest(assets / source) != expected:
-            raise ValueError(f"Pinned asset checksum mismatch: {assets / source}")
-    for source, destination, _ in MODEL_FILES:
-        target = stage / "models" / destination
+def stage_models(stage: Path, repo: Path, lock_path: Path, mean_model: str) -> None:
+    lock = read_json(lock_path)
+    models = [entry for entry in lock["models"] if entry.get("mode", mean_model) == mean_model]
+    files = [(entry["destination"], entry) for entry in models]
+    for voice in lock["voices"]:
+        files += [(f"voices/{voice['id']}/{name}", entry) for name, entry in voice["files"].items()]
+    for destination, entry in files:
+        source = inside(repo, entry["source"])
+        if not source.is_file() or digest(source) != entry["sha256"]:
+            raise ValueError(f"Pinned asset missing or checksum mismatch: {source}")
+        target = inside(stage / "models", destination)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(assets / source, target)
-    voice = {
-        "schema_version": 1, "id": "p231", "name": "VCTK p231", "version": "v2", "f0": True,
-        "sample_rate": 40000, "model": "voice.pth", "index": "voice.index", "development_fixture": True,
-        "sha256": {"model": MODEL_FILES[4][2], "index": MODEL_FILES[5][2]},
-        "source": {"repository": "Nekochu/RVC-VCTK_Voice-sample", "revision": "005c2f948ee9dafd7e3aa7f261b4c3a24beebeef"},
-        "license": "Apache-2.0 as declared in the supplied upstream model card; review source and dataset attribution before public distribution.",
-    }
-    write_json(stage / "models/voices/p231/manifest.json", voice)
-    licenses = stage / "licenses"
-    licenses.mkdir(exist_ok=True)
-    if (assets / "licenses").is_dir():
-        copy_tree(assets / "licenses", licenses)
-    if (assets / "STAGING_REPORT.json").is_file():
-        shutil.copy2(assets / "STAGING_REPORT.json", licenses / "ASSET_STAGING_REPORT.json")
-    for entry in upstream.iterdir():
-        if entry.is_file() and (entry.name == "LICENSE" or entry.name.startswith("MIT")):
-            shutil.copy2(entry, licenses / ("RVC-" + entry.name))
+        shutil.copy2(source, target)
+    for voice in lock["voices"]:
+        manifest = {key: value for key, value in voice.items() if key != "files"}
+        write_json(stage / "models/voices" / voice["id"] / "voice.json", manifest)
+    sources = {name: {k: v for k, v in entry.items() if k not in ("source", "destination", "mode")}
+               for name, entry in files}
+    write_json(stage / "licenses/voice-assets.json",
+               {"upstream": lock["upstream"], "mean_model": mean_model, "assets": sources})
+    seed_root = repo / ".work/seed-vc-probe/upstream"
+    mean_root = repo / ".work/meanvc2-probe" / ("MeanVC2-" + lock["upstream"]["meanvc2"])
+    shutil.copy2(seed_root / "LICENSE", stage / "licenses/Seed-VC-LICENSE.txt")
+    shutil.copy2(mean_root / "README.md", stage / "licenses/MeanVC2-README.md")
+    shutil.copy2(repo / ".work/voice-reference-probe/reference-manifest.json",
+                 stage / "licenses/AISHELL-3-sources.json")
 
 
-def inventory(root: Path, preserved: set[str] | None = None) -> list[dict]:
-    preserved = preserved or set()
+def inventory(root: Path) -> list[dict]:
     entries = []
     for path in sorted(files_in(root)):
         relative = path.relative_to(root).as_posix()
         if relative == "manifest.json" or relative.startswith("data/"):
             continue
-        scope = "program"
-        if relative.startswith("models/"):
-            scope = "user_model" if any(relative.startswith("models/voices/" + voice + "/") for voice in preserved) else "managed_model"
+        scope = "managed_model" if relative.startswith("models/") else "program"
         entries.append(dict(path=relative, bytes=path.stat().st_size, sha256=digest(path), scope=scope))
     return entries
 
@@ -227,7 +215,6 @@ def sizes(entries: list[dict]) -> dict:
         "models_bytes": total(lambda p: p.startswith("models/")),
         "licenses_bytes": total(lambda p: p.startswith("licenses/")),
         "total_payload_bytes": total(lambda p: True),
-        "archive_bytes": None,
     }
 
 
@@ -235,11 +222,12 @@ def finalize(stage: Path, context: dict) -> dict:
     entries = inventory(stage)
     by_path = {item["path"]: item for item in entries}
     manifest = {key: context[key] for key in ("application", "product_version", "build_id", "protocol_version")}
+    asset_sources = stage / "licenses/voice-assets.json"
     manifest.update(schema_version=1, built_utc=utc(),
                     source={"revision": context["source_revision"], "dirty": context["source_dirty"],
                             "snapshot_sha256": context.get("source_snapshot_sha256"),
                             "files": context.get("snapshot_files", [])},
-                    components={}, assets={"upstream_revision": UPSTREAM_REVISION}, files=entries,
+                    components={}, assets=read_json(asset_sources) if asset_sources.is_file() else {}, files=entries,
                     sizes=sizes(entries), security={"upx": False, "defender": {"status": "not_run"}})
     for component, relative in (("frontend", "VoxSoloCYF.exe"), ("worker", "worker/VoxSoloWorker.exe")):
         manifest["components"][component] = {"build_id": context["build_id"], "executable": relative, "sha256": by_path[relative]["sha256"]}
@@ -278,10 +266,12 @@ def validate(root: Path, *, allow_voice_edits: bool = False) -> dict:
                 raise ValueError(f"Mismatched {component} build-info field: {key}")
         if info.get("component") != component:
             raise ValueError(f"Incorrect component in {info_path}")
-    # New user voice files and data are allowed; program files must be listed.
+    legacy = "upstream_revision" in manifest.get("assets", {})
     for path in files_in(root):
         relative = path.relative_to(root).as_posix()
-        if relative == "manifest.json" or relative.startswith(("data/", "models/voices/")):
+        if relative == "manifest.json" or relative.startswith("data/"):
+            continue
+        if (legacy or allow_voice_edits) and relative.startswith("models/voices/"):
             continue
         if relative.casefold() not in recorded:
             raise ValueError(f"Unlisted program file: {relative}")
@@ -291,6 +281,9 @@ def validate(root: Path, *, allow_voice_edits: bool = False) -> dict:
             raise ValueError(f"Unrequested browser dependency leaked into UI: {relative}")
         if relative.startswith("worker/runtime/") and ("pyside" in relative.casefold() or "/qt6" in relative.casefold()):
             raise ValueError(f"Qt dependency leaked into worker: {relative}")
+        if not legacy and (relative.startswith(("models/base/rmvpe/", "models/base/hubert_base/", "models/calibration/"))
+                           or relative.endswith(".index") or "worker/runtime/faiss" in relative.casefold()):
+            raise ValueError(f"Legacy RVC component leaked into current payload: {relative}")
     return manifest
 
 
@@ -309,8 +302,6 @@ def assert_stopped(root: Path) -> None:
 
 def preserve_user_files(previous: Path, candidate: Path) -> list[str]:
     if (previous / "data").is_dir():
-        if (candidate / "data").exists():
-            shutil.rmtree(candidate / "data")
         copy_tree(previous / "data", candidate / "data")
     try:
         old_manifest = read_json(previous / "manifest.json")
@@ -332,35 +323,49 @@ def preserve_user_files(previous: Path, candidate: Path) -> list[str]:
             if not changed:
                 changed = any(digest(actual[name]) != item["sha256"] for name, item in expected.items())
             if changed:
-                target = candidate / "models/voices" / voice.name
-                if target.exists():
-                    shutil.rmtree(target)
+                # RVC checkpoint data is retained outside the active voice catalog.
+                target = candidate / "data/legacy-rvc-voices" / voice.name
+                suffix = 2
+                while target.exists():
+                    target = target.with_name(f"{voice.name}-{suffix}")
+                    suffix += 1
                 copy_tree(voice, target)
-                preserved.append(voice.name)
+                preserved.append(target.name)
     return preserved
 
 
 def record_preserved(root: Path, voices: list[str]) -> None:
     manifest = read_json(root / "manifest.json")
-    for voice in voices:
-        prefix = "models/voices/" + voice + "/"
-        manifest["files"] = [item for item in manifest["files"] if not item["path"].startswith(prefix)]
-        for path in files_in(root / "models/voices" / voice):
-            manifest["files"].append(dict(path=path.relative_to(root).as_posix(), bytes=path.stat().st_size, sha256=digest(path), scope="user_model"))
-    manifest["preserved_voice_ids"] = sorted(set(manifest.get("preserved_voice_ids", [])) | set(voices))
-    manifest["sizes"] = sizes(manifest["files"])
+    manifest["legacy_rvc_voice_ids"] = sorted(set(voices) | {
+        path.name for path in (root / "data/legacy-rvc-voices").glob("*") if path.is_dir()
+    })
     write_json(root / "manifest.json", manifest)
 
 
 def startup_probe(root: Path) -> None:
-    result = subprocess.run([str(root / "VoxSoloCYF.exe"), "--root", str(root), "--release-check"],
-                            cwd=root.parent, capture_output=True, timeout=70,
-                            startupinfo=_hidden_startup_info())
-    report = dict(utc=utc(), kind="ui_and_worker_handshake", returncode=result.returncode,
-                  stdout=result.stdout.decode("utf-8", "replace"), stderr=result.stderr.decode("utf-8", "replace"))
+    command = [str(root / "VoxSoloCYF.exe"), "--root", str(root), "--release-check"]
+    try:
+        result = subprocess.run(command, cwd=root.parent, capture_output=True, timeout=70,
+                                startupinfo=_hidden_startup_info())
+    except subprocess.TimeoutExpired as error:
+        report = dict(utc=utc(), kind="ui_and_worker_handshake", returncode=None,
+                      timeout_seconds=error.timeout, stdout=(error.stdout or b"").decode("utf-8", "replace"),
+                      stderr=(error.stderr or b"").decode("utf-8", "replace"))
+    else:
+        report = dict(utc=utc(), kind="ui_and_worker_handshake", returncode=result.returncode,
+                      stdout=result.stdout.decode("utf-8", "replace"), stderr=result.stderr.decode("utf-8", "replace"))
     write_json(root / "data/reports/release-startup.json", report)
-    if result.returncode:
-        raise RuntimeError(f"Published UI failed startup probe: exit {result.returncode}")
+    if report["returncode"] != 0:
+        detail = [f"Release startup probe failed: {report}"]
+        for name in ("frontend.log", "worker.log"):
+            log_path = root / "data/logs" / name
+            if log_path.is_file():
+                with log_path.open("rb") as stream:
+                    stream.seek(max(0, log_path.stat().st_size - 6000))
+                    detail.append(f"{name}:\n{stream.read().decode('utf-8', 'replace')}")
+            else:
+                detail.append(f"{name} was not created")
+        raise RuntimeError("\n".join(detail))
 
 
 def _hidden_startup_info():
@@ -382,13 +387,13 @@ def candidate_check(root: Path, *, probe=startup_probe) -> dict:
 
 
 def publish(candidate: Path, target: Path, *, probe=startup_probe) -> dict:
+    if linked(candidate) or linked(target):
+        raise ValueError("Release directories cannot be links")
     candidate, target = candidate.resolve(), target.resolve()
     if candidate == target or candidate.is_relative_to(target) or target.is_relative_to(candidate):
         raise ValueError("Candidate and installed release must be separate, non-nested directories")
     if candidate.drive.casefold() != target.drive.casefold():
         raise ValueError("Activation staging and installed release must be on the same volume")
-    if linked(candidate) or linked(target):
-        raise ValueError("Release directories cannot be links")
     manifest = validate(candidate)
     assert_stopped(target)
     if target.exists():
@@ -397,7 +402,7 @@ def publish(candidate: Path, target: Path, *, probe=startup_probe) -> dict:
         record_preserved(candidate, preserved)
         validate(candidate)
     for old_release in (target.parent / ".rollback", target.parent / ".failed"):
-        if old_release.exists():
+        if old_release.exists() and not linked(old_release) and old_release.resolve().parent == target.parent:
             shutil.rmtree(old_release)
     (target.parent / ".voxsolo-release-state.json").unlink(missing_ok=True)
     if target.exists():
@@ -405,21 +410,6 @@ def publish(candidate: Path, target: Path, *, probe=startup_probe) -> dict:
     os.replace(candidate, target)
     probe(target)
     return dict(target=str(target), build_id=manifest["build_id"], status="verified", utc=utc())
-
-
-def archive(root: Path, output: Path) -> dict:
-    manifest = validate(root)
-    check = manifest.get("validation", {}).get("release_check", {})
-    if check.get("passed") is not True or check.get("build_id") != manifest["build_id"]:
-        raise RuntimeError("Release startup/worker check must pass before creating an archive")
-    partial = output.with_suffix(output.suffix + ".partial")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True) as bundle:
-        for path in files_in(root):
-            if not path.relative_to(root).as_posix().startswith("data/"):
-                bundle.write(path, PRODUCT + "/" + path.relative_to(root).as_posix())
-    os.replace(partial, output)
-    return dict(path=str(output), bytes=output.stat().st_size, sha256=digest(output))
 
 
 def record_security(root: Path, *, scan_defender: bool = False) -> dict:
@@ -472,14 +462,13 @@ $scanResult | ConvertTo-Json -Depth 6 -Compress
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "stage-models", "finalize", "validate", "publish", "update", "archive", "security", "check"))
+    parser.add_argument("action", choices=("prepare", "stage-models", "finalize", "validate", "publish", "update", "security", "check"))
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--root", type=Path)
     parser.add_argument("--candidate", type=Path)
-    parser.add_argument("--assets", type=Path)
-    parser.add_argument("--upstream", type=Path)
+    parser.add_argument("--asset-lock", type=Path)
+    parser.add_argument("--mean-model", choices=("40ms", "120ms"), default="40ms")
     parser.add_argument("--product-version", default="0.1.0")
-    parser.add_argument("--output", type=Path)
     parser.add_argument("--scan-defender", action="store_true")
     args = parser.parse_args()
     repo = args.repo.resolve()
@@ -488,7 +477,7 @@ def main() -> None:
     if args.action == "prepare":
         value = prepare(repo, args.product_version, build_root, repo / "dist")
     elif args.action == "stage-models":
-        stage_models(args.candidate.resolve(), args.assets.resolve(), args.upstream.resolve())
+        stage_models(args.candidate.resolve(), repo, args.asset_lock or repo / "locks/voice-models.json", args.mean_model)
         value = {"models_staged": str(args.candidate)}
     elif args.action == "finalize":
         value = finalize(args.candidate.resolve(), read_json(build_root / "current-build.json"))
@@ -503,8 +492,6 @@ def main() -> None:
         value = publish(args.candidate, target)
     elif args.action == "security":
         value = record_security(args.candidate.resolve() if args.candidate else target, scan_defender=args.scan_defender)
-    else:
-        value = archive(args.candidate.resolve() if args.candidate else target, args.output.resolve())
     print(json.dumps(value, ensure_ascii=False))
 
 

@@ -18,19 +18,21 @@ class FileConversion:
     error: str = ""
     saved_name: str = ""
     stopping: bool = False
+    has_result: bool = False
 
     def reset_result(self) -> None:
         self.phase = "selected" if self.source else "empty"
         self.progress = 0.0
         self.error = ""
         self.saved_name = ""
+        self.has_result = False
 
     def begin(self, operation: str, *, playing: str = "") -> None:
         self.operation = operation
         self.playing = playing
         self.error = ""
         if operation == "convert_file":
-            self.reset_result()
+            self.progress = 0.0
             self.phase = "loading"
 
     def end(self) -> None:
@@ -38,10 +40,13 @@ class FileConversion:
         self.playing = ""
         self.stopping = False
 
+    def restore_phase(self, fallback: str = "selected") -> None:
+        self.phase = "ready" if self.has_result else fallback
+        self.progress = 1.0 if self.has_result else 0.0
+
     def fail(self, error: str) -> None:
         if self.operation == "convert_file":
-            self.phase = "error"
-            self.progress = 0.0
+            self.restore_phase("error")
         self.error = error
         self.end()
 

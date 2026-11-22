@@ -1,0 +1,609 @@
+{
+  "schema": 1,
+  "profile_id": "vctk-0.92-p231-mic1-utterance-pitch-v1",
+  "voice_id": "p231",
+  "model_sha256": "12f819e129c6e48779439e491b85593b8819d094f751c3515ea13be6bd8b5a59",
+  "index_sha256": "14c3a6fb421ed0c77654bb9ed5778307ff0204d7b047b6bbe37922af42f601ab",
+  "model_source": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/tree/cf622ed/F/p231/rmvpe",
+  "provenance": {
+    "corpus": "CSTR VCTK Corpus, version 0.92",
+    "creators": [
+      "Junichi Yamagishi",
+      "Christophe Veaux",
+      "Kirsten MacDonald"
+    ],
+    "publisher": "University of Edinburgh, Centre for Speech Technology Research",
+    "year": 2019,
+    "source": "https://doi.org/10.7488/ds/2645",
+    "license": "CC-BY-4.0",
+    "archive": "https://datashare.ed.ac.uk/bitstreams/535f4286-e54c-4038-838c-a02285e32cb2/download",
+    "archive_catalog_md5": "8a6ba2946b36fcbef0212cad601f4bfa",
+    "speaker": "p231",
+    "channel": "mic1",
+    "language": "en",
+    "selection": "48 positions evenly spaced by nearest index across sorted p231 mic1 FLACs",
+    "modification": "Pitch statistics derived from original archive FLACs. No audio is included."
+  },
+  "sample_rate_hz": 48000,
+  "utterance_count": 48,
+  "voiced_frame_count": 4048,
+  "sample_seconds": 121.584,
+  "sample_sha256": "b6b43b0d6b755376201d4d4ddcfc69e7255d9075e6bd30387601cafe73586e5e",
+  "sample_sha256_method": "SHA-256 of each '<FLAC SHA-256>  <filename>\\n' row, concatenated in sample order",
+  "pitch": {
+    "method": "Praat autocorrelation, 10 ms step, 65–550 Hz, silence threshold 0.03, voicing threshold 0.45",
+    "parselmouth_version": "0.4.7",
+    "praat_version": "6.1.38",
+    "percentiles": [
+      10,
+      50,
+      90
+    ],
+    "utterance_balanced_hz": [
+      152.44,
+      180.83,
+      216.96
+    ],
+    "utterance_bootstrap_ci95_hz": [
+      [
+        114.23,
+        156.32
+      ],
+      [
+        177.3,
+        184.8
+      ],
+      [
+        213.18,
+        228.86
+      ]
+    ],
+    "utterance_center_hz": [
+      167.41,
+      180.83,
+      203.69
+    ],
+    "frame_weighted_hz": [
+      101.95,
+      180.14,
+      232.36
+    ],
+    "summary_method": "Median across utterances of each utterance's voiced-frame percentile in log2 Hz",
+    "utterance_center_method": "Percentiles across utterances of each utterance's median voiced pitch",
+    "bootstrap_method": "10,000 bootstrap resamples by utterance, NumPy PCG64 seed 231092"
+  },
+  "vowel_formants_hz": null,
+  "timbre_evidence": "The selected utterances have no verified vowel alignment. No acoustic timbre target is inferred.",
+  "model_bounds": null,
+  "verified_modes": [],
+  "samples": [
+    {
+      "file": "p231_001_mic1.flac",
+      "sha256": "b11839da88df0dc0ff33673d6a4db3003aa9fccda1863c59b355e51acf81f37e",
+      "frames": 97629,
+      "voiced_frames": 47,
+      "pitch_hz": [
+        161.67,
+        208.82,
+        261.48
+      ]
+    },
+    {
+      "file": "p231_011_mic1.flac",
+      "sha256": "17069bb76ab1edb54a6672633ac2b50d888a7be8e329cfb66314c20fd5fe2216",
+      "frames": 297172,
+      "voiced_frames": 291,
+      "pitch_hz": [
+        87.44,
+        185.33,
+        228.86
+      ]
+    },
+    {
+      "file": "p231_020_mic1.flac",
+      "sha256": "244a41221763cfd8c9c5caaa80f9178e94142b41e5deeee6d568f70137d23fd2",
+      "frames": 178651,
+      "voiced_frames": 160,
+      "pitch_hz": [
+        156.32,
+        191.92,
+        244.6
+      ]
+    },
+    {
+      "file": "p231_031_mic1.flac",
+      "sha256": "c0a491838f170f2c67c6533ce411000a6d0176276fcc1b7d854de7090aa5f3fe",
+      "frames": 123023,
+      "voiced_frames": 82,
+      "pitch_hz": [
+        159.72,
+        189.17,
+        235.31
+      ]
+    },
+    {
+      "file": "p231_041_mic1.flac",
+      "sha256": "e95df08db3f76bfbd0e066f8955a06b2a07cdd77c4045c0dddf8c6f962aaa90d",
+      "frames": 129221,
+      "voiced_frames": 113,
+      "pitch_hz": [
+        154.8,
+        167.47,
+        210.56
+      ]
+    },
+    {
+      "file": "p231_050_mic1.flac",
+      "sha256": "94498174386e76a2c94f33660a804b310e9cd382cfa4c9de54fd18259561ab4e",
+      "frames": 74496,
+      "voiced_frames": 58,
+      "pitch_hz": [
+        175.68,
+        189.95,
+        522.45
+      ]
+    },
+    {
+      "file": "p231_061_mic1.flac",
+      "sha256": "ae21026bef65ad67e2acda6ad71f086402b227cdb957323123a8dd7b576473ac",
+      "frames": 103178,
+      "voiced_frames": 47,
+      "pitch_hz": [
+        174.36,
+        197.52,
+        525.57
+      ]
+    },
+    {
+      "file": "p231_071_mic1.flac",
+      "sha256": "6d01d4e0ab18c4e2cd8be327dd7b86ca045499ddc345d6d889f1c465061bb1d8",
+      "frames": 110789,
+      "voiced_frames": 89,
+      "pitch_hz": [
+        91.21,
+        175.9,
+        203.67
+      ]
+    },
+    {
+      "file": "p231_082_mic1.flac",
+      "sha256": "a50c138b29682b2233434a6c216b4a12287f38cd5c06d443eeb7f785e6973555",
+      "frames": 104750,
+      "voiced_frames": 37,
+      "pitch_hz": [
+        168.06,
+        202.48,
+        216.52
+      ]
+    },
+    {
+      "file": "p231_093_mic1.flac",
+      "sha256": "3e96cad72f6a0a123ca33a4c116deb0e56076f7cbe2a8043082e2a434e8165eb",
+      "frames": 98328,
+      "voiced_frames": 71,
+      "pitch_hz": [
+        84.49,
+        181.0,
+        493.92
+      ]
+    },
+    {
+      "file": "p231_104_mic1.flac",
+      "sha256": "cd865ce2ddd010dd7b6b43fbdc6ae9815fd2e711bf1f579c7ac64e323e018e65",
+      "frames": 121461,
+      "voiced_frames": 74,
+      "pitch_hz": [
+        173.53,
+        234.96,
+        303.83
+      ]
+    },
+    {
+      "file": "p231_113_mic1.flac",
+      "sha256": "6485546a72af2a34685bd052e4136e321b8d54c66652448720d56f49ce75af5d",
+      "frames": 118111,
+      "voiced_frames": 48,
+      "pitch_hz": [
+        96.32,
+        206.54,
+        240.58
+      ]
+    },
+    {
+      "file": "p231_123_mic1.flac",
+      "sha256": "364b4c4a061cda161cc4f827d40d33e37b18e3991def4299942cec1390bc4d64",
+      "frames": 143389,
+      "voiced_frames": 132,
+      "pitch_hz": [
+        78.51,
+        181.01,
+        221.5
+      ]
+    },
+    {
+      "file": "p231_133_mic1.flac",
+      "sha256": "9de71d7a1a0da31877a915257c4951d919486357ceb2fa27edc9bb4ded0e5bc5",
+      "frames": 92250,
+      "voiced_frames": 72,
+      "pitch_hz": [
+        175.07,
+        182.16,
+        358.64
+      ]
+    },
+    {
+      "file": "p231_143_mic1.flac",
+      "sha256": "ffefc171a0c982bb624b1d2b48e2d9632a844ce1aba2cf49a5afb76d4d6a9bd0",
+      "frames": 116928,
+      "voiced_frames": 88,
+      "pitch_hz": [
+        82.87,
+        170.5,
+        224.93
+      ]
+    },
+    {
+      "file": "p231_152_mic1.flac",
+      "sha256": "c7b6775b3e04a298dbcea91630b0818679e697a96a097b548c3fd72a7594b95f",
+      "frames": 158663,
+      "voiced_frames": 163,
+      "pitch_hz": [
+        75.66,
+        181.2,
+        239.9
+      ]
+    },
+    {
+      "file": "p231_162_mic1.flac",
+      "sha256": "b58e2d0a1b3188c7118d263c600171cf2dfb6f323a642ff121e03f6db3e4d85e",
+      "frames": 73984,
+      "voiced_frames": 46,
+      "pitch_hz": [
+        177.61,
+        223.59,
+        293.65
+      ]
+    },
+    {
+      "file": "p231_172_mic1.flac",
+      "sha256": "32a20788b2456d285fe710c5f1f8d0d035847404deee7c46040d3699992146f2",
+      "frames": 108721,
+      "voiced_frames": 70,
+      "pitch_hz": [
+        161.2,
+        180.67,
+        190.88
+      ]
+    },
+    {
+      "file": "p231_181_mic1.flac",
+      "sha256": "ded7ee16489391ba9b03c10bbb737505ec9ad8347ad45a7b1678eed5f0c2a24a",
+      "frames": 108798,
+      "voiced_frames": 50,
+      "pitch_hz": [
+        69.73,
+        167.27,
+        179.55
+      ]
+    },
+    {
+      "file": "p231_193_mic1.flac",
+      "sha256": "043f6e8214dd037b9fb0b472eae81ff58dc79c4d46d38a3f79ef7b7d481bb909",
+      "frames": 145446,
+      "voiced_frames": 124,
+      "pitch_hz": [
+        168.83,
+        179.32,
+        217.09
+      ]
+    },
+    {
+      "file": "p231_203_mic1.flac",
+      "sha256": "f1721ad9b627816ffb23481c7efc2418dd93434a07d5238b839045434b768914",
+      "frames": 96339,
+      "voiced_frames": 63,
+      "pitch_hz": [
+        162.8,
+        215.74,
+        268.07
+      ]
+    },
+    {
+      "file": "p231_213_mic1.flac",
+      "sha256": "dcbd7977a93cb460a4b0aa2058f10bc5fd3d75146496dc04f4a44e2c7e8fb84c",
+      "frames": 123069,
+      "voiced_frames": 87,
+      "pitch_hz": [
+        84.89,
+        193.07,
+        219.08
+      ]
+    },
+    {
+      "file": "p231_223_mic1.flac",
+      "sha256": "182041054b10f5d01a8a2681a1a7a16a0eec269f88f11548ac5dce2fcf8ecf8a",
+      "frames": 139292,
+      "voiced_frames": 111,
+      "pitch_hz": [
+        154.83,
+        180.43,
+        212.14
+      ]
+    },
+    {
+      "file": "p231_234_mic1.flac",
+      "sha256": "a717e3d5c86f988504c9b32926897d910062a583880ca12c51d50f79fa4030ef",
+      "frames": 86105,
+      "voiced_frames": 46,
+      "pitch_hz": [
+        153.89,
+        171.14,
+        216.84
+      ]
+    },
+    {
+      "file": "p231_243_mic1.flac",
+      "sha256": "31a309a8525c175d1bf96a2d6ef897ad5e8d41d4f3dff23ee19c43376b082d9d",
+      "frames": 106579,
+      "voiced_frames": 83,
+      "pitch_hz": [
+        157.05,
+        171.39,
+        208.51
+      ]
+    },
+    {
+      "file": "p231_253_mic1.flac",
+      "sha256": "af0d4770c747199b7e068332f12025952aee83c6726bed79044461b4f9d6f4df",
+      "frames": 100413,
+      "voiced_frames": 56,
+      "pitch_hz": [
+        155.4,
+        168.99,
+        186.97
+      ]
+    },
+    {
+      "file": "p231_263_mic1.flac",
+      "sha256": "4d604dd7ef67df4959ebe48fa7d493ca3d5c76a61048d2f8923bfb35b7b4fd7c",
+      "frames": 131255,
+      "voiced_frames": 81,
+      "pitch_hz": [
+        153.09,
+        176.23,
+        194.8
+      ]
+    },
+    {
+      "file": "p231_272_mic1.flac",
+      "sha256": "cb18171d8a121bc5fe93113b5200fe85057fc282a2fb8669481ada4a2672d916",
+      "frames": 167653,
+      "voiced_frames": 128,
+      "pitch_hz": [
+        127.27,
+        163.27,
+        216.69
+      ]
+    },
+    {
+      "file": "p231_282_mic1.flac",
+      "sha256": "b25092fea0cdd7403508164b80c12338f7697092640a1a972a00f55f92ce359d",
+      "frames": 116775,
+      "voiced_frames": 61,
+      "pitch_hz": [
+        85.22,
+        176.15,
+        328.26
+      ]
+    },
+    {
+      "file": "p231_293_mic1.flac",
+      "sha256": "72212de6af3b35c5ac3fb4039f4468226c60c27520ee34f864e37dfbe5780e30",
+      "frames": 110721,
+      "voiced_frames": 36,
+      "pitch_hz": [
+        89.73,
+        180.52,
+        396.73
+      ]
+    },
+    {
+      "file": "p231_302_mic1.flac",
+      "sha256": "9d5b5ba622d6ca9ff704662554d8dad79c5d41a6a84df93343ba1bcb29c2f7d0",
+      "frames": 105431,
+      "voiced_frames": 51,
+      "pitch_hz": [
+        146.19,
+        186.84,
+        215.27
+      ]
+    },
+    {
+      "file": "p231_314_mic1.flac",
+      "sha256": "290e811498a74ef2b1f082c18e3efb341a27006b2318b7797c0ec13bf0e580b7",
+      "frames": 116912,
+      "voiced_frames": 95,
+      "pitch_hz": [
+        162.16,
+        184.8,
+        207.7
+      ]
+    },
+    {
+      "file": "p231_325_mic1.flac",
+      "sha256": "45befb2762b7c29798f29af76512cb56fba99834037aa8f6ac69fc4a5af4cbb2",
+      "frames": 92361,
+      "voiced_frames": 48,
+      "pitch_hz": [
+        179.92,
+        196.35,
+        223.14
+      ]
+    },
+    {
+      "file": "p231_334_mic1.flac",
+      "sha256": "d9420837ffb6d3ccc0bb73f155f141d53a0aa014d6c61987ee8afa076ec117dd",
+      "frames": 110708,
+      "voiced_frames": 63,
+      "pitch_hz": [
+        157.52,
+        177.06,
+        214.92
+      ]
+    },
+    {
+      "file": "p231_345_mic1.flac",
+      "sha256": "541a01420124845985d6a94b08a297096f85fcbe1ee606e1342a4592add7635a",
+      "frames": 112672,
+      "voiced_frames": 80,
+      "pitch_hz": [
+        165.96,
+        177.71,
+        262.38
+      ]
+    },
+    {
+      "file": "p231_355_mic1.flac",
+      "sha256": "490aeaa34de67df0347f78eb210053cafddd990a2c4db31d3224ca62aedaa2c5",
+      "frames": 137372,
+      "voiced_frames": 120,
+      "pitch_hz": [
+        154.93,
+        182.5,
+        213.18
+      ]
+    },
+    {
+      "file": "p231_366_mic1.flac",
+      "sha256": "3cdab560bf810752b142fb20578322080cf3c59111b9bb17278d33776edfd13b",
+      "frames": 129228,
+      "voiced_frames": 70,
+      "pitch_hz": [
+        88.72,
+        166.2,
+        184.68
+      ]
+    },
+    {
+      "file": "p231_375_mic1.flac",
+      "sha256": "02794f26d0e5b9d2693b7299473a61daeb61e60509bc69fb751d5fe926402762",
+      "frames": 126766,
+      "voiced_frames": 82,
+      "pitch_hz": [
+        90.86,
+        185.76,
+        219.1
+      ]
+    },
+    {
+      "file": "p231_385_mic1.flac",
+      "sha256": "f61b9ed6a0ba0f9dafb1d0c3f14e438e9bd8ff025ab747ae6fb711ed870e5732",
+      "frames": 108152,
+      "voiced_frames": 83,
+      "pitch_hz": [
+        159.35,
+        187.58,
+        229.29
+      ]
+    },
+    {
+      "file": "p231_395_mic1.flac",
+      "sha256": "90d6619d806f4f9d814c14962bcfd8561e1b8142a5dc0e8ab8f378e1004020b6",
+      "frames": 108730,
+      "voiced_frames": 88,
+      "pitch_hz": [
+        151.67,
+        177.3,
+        189.63
+      ]
+    },
+    {
+      "file": "p231_404_mic1.flac",
+      "sha256": "ca746fb730e2f090ea829c81cc85eee6d2f99d46607ea974f539e5d35a051e96",
+      "frames": 110838,
+      "voiced_frames": 41,
+      "pitch_hz": [
+        151.79,
+        177.5,
+        203.96
+      ]
+    },
+    {
+      "file": "p231_416_mic1.flac",
+      "sha256": "f7d52da44ec959b43e8837735491f089a1f2eda462bf39b6c00c2d58fc3c3dfe",
+      "frames": 104583,
+      "voiced_frames": 63,
+      "pitch_hz": [
+        84.35,
+        174.83,
+        201.38
+      ]
+    },
+    {
+      "file": "p231_427_mic1.flac",
+      "sha256": "abac07568b12568b408bdf418ada7a1ace79f955fccbd1ff00a04431d0b9d27a",
+      "frames": 126357,
+      "voiced_frames": 83,
+      "pitch_hz": [
+        87.63,
+        187.97,
+        215.3
+      ]
+    },
+    {
+      "file": "p231_436_mic1.flac",
+      "sha256": "cdd9e1d20946b16ca92b38493daeaeb884f587ce39b89df7c58ab8bd34d95c84",
+      "frames": 137462,
+      "voiced_frames": 114,
+      "pitch_hz": [
+        78.82,
+        171.87,
+        367.38
+      ]
+    },
+    {
+      "file": "p231_446_mic1.flac",
+      "sha256": "5aaf22ec019d3d6caf3fdb40856a14628f450f1dc2eaf6e56ff17fb5e9720e58",
+      "frames": 133198,
+      "voiced_frames": 111,
+      "pitch_hz": [
+        73.24,
+        155.91,
+        196.42
+      ]
+    },
+    {
+      "file": "p231_457_mic1.flac",
+      "sha256": "b461b0b98b4578e78ea18e675898bd35849eb18364706595d4bc55a2087faf3c",
+      "frames": 119746,
+      "voiced_frames": 81,
+      "pitch_hz": [
+        135.48,
+        176.63,
+        202.68
+      ]
+    },
+    {
+      "file": "p231_466_mic1.flac",
+      "sha256": "c79e839170a68d2c7d9ac5ef95d1c799f0a3d71d54b19d6064621d7bc1d6b11e",
+      "frames": 125094,
+      "voiced_frames": 83,
+      "pitch_hz": [
+        144.27,
+        181.33,
+        201.2
+      ]
+    },
+    {
+      "file": "p231_476_mic1.flac",
+      "sha256": "d48116473cbfca2d83ba13cafca9eeb836162df57063c433fa24484211776372",
+      "frames": 147219,
+      "voiced_frames": 78,
+      "pitch_hz": [
+        149.28,
+        167.27,
+        205.44
+      ]
+    }
+  ]
+}
