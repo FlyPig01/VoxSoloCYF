@@ -10,18 +10,28 @@ repo = Path(SPECPATH).resolve().parent
 source_root = Path(os.environ.get("VOXSOLO_SOURCE_ROOT", str(repo))).resolve()
 asset_lock = json.loads((source_root / "locks/voice-models.json").read_text(encoding="utf-8"))
 repo_root = Path(os.environ.get("VOXSOLO_REPO_ROOT", str(repo))).resolve()
+installed_runtime = repo_root / "dist/VoxSoloCYF/worker/runtime"
 seed = repo_root / ".work/seed-vc-probe/upstream"
 mean = repo_root / ".work/meanvc2-probe" / ("MeanVC2-" + asset_lock["upstream"]["meanvc2"]) / "runtime"
+if not (seed / "modules/flow_matching.py").is_file():
+    seed = installed_runtime / "seed-vc"
+if not (mean / "run_rt.py").is_file():
+    mean = installed_runtime / "meanvc2"
 datas = [
     (str(seed / relative), str(Path("seed-vc") / Path(relative).parent))
     for relative in (
-        "configs/v2/vc_wrapper.yaml",
         "configs/presets/config_dit_mel_seed_uvit_xlsr_tiny.yml",
         "configs/hifigan.yml",
     )
 ]
+seed_modules = seed / "modules"
+seed_sources = [seed_modules / f"{module}.py" for module in (
+    "audio", "commons", "diffusion_transformer", "encodec", "flow_matching", "rmvpe", "wavenet",
+)]
+for module in ("bigvgan", "campplus", "hifigan"):
+    seed_sources.extend((seed_modules / module).rglob("*.py"))
 for root, folder, sources in (
-    (seed, "seed-vc", [seed / "hf_utils.py", *(seed / "modules").rglob("*.py")]),
+    (seed, "seed-vc", seed_sources),
     (mean, "meanvc2", [mean / "run_rt.py", *(mean / "src").rglob("*.py")]),
 ):
     for source in sources:
@@ -34,15 +44,12 @@ binaries = []
 hiddenimports = [
     "voxsolo.backend.engines.seed_vc", "voxsolo.backend.engines.meanvc2",
     "voxsolo.backend.secure_pipe", "safetensors.torch",
-    "modules.audio", "modules.v2.cfm", "modules.v2.dit_wrapper",
-    "modules.v2.length_regulator", "modules.v2.vc_wrapper", "modules.campplus.DTDNN",
-    "modules.astral_quantization.default_model", "modules.astral_quantization.convnext",
-    "modules.astral_quantization.bsq", "modules.bigvgan.bigvgan",
+    "modules.audio", "modules.bigvgan.bigvgan", "modules.campplus.DTDNN", "modules.rmvpe",
     "modules.commons", "modules.flow_matching", "modules.hifigan.generator", "modules.hifigan.f0_predictor",
     "torchaudio.compliance.kaldi", "torchaudio.transforms", "x_transformers.x_transformers",
 ]
 
-for package in ("librosa", "soundfile", "sounddevice", "hydra", "omegaconf"):
+for package in ("librosa", "soundfile", "sounddevice"):
     package_datas, package_binaries, package_imports = collect_all(package)
     datas += package_datas
     binaries += package_binaries
@@ -51,14 +58,14 @@ for package in ("librosa", "soundfile", "sounddevice", "hydra", "omegaconf"):
 for package in ("transformers", "huggingface_hub", "tokenizers", "safetensors"):
     datas += collect_data_files(package)
 for package in (
-    "transformers.models.auto", "transformers.models.hubert",
+    "transformers.models.auto",
     "transformers.models.wav2vec2", "transformers.models.whisper", "transformers.generation",
 ):
     hiddenimports += collect_submodules(package)
 for distribution in (
     "transformers", "huggingface-hub", "tokenizers", "safetensors", "torch",
     "torchaudio", "filelock", "numpy", "packaging", "PyYAML", "regex", "requests", "tqdm",
-    "hydra-core", "omegaconf", "antlr4-python3-runtime", "einops", "x-transformers",
+    "einops", "x-transformers",
 ):
     datas += copy_metadata(distribution)
 

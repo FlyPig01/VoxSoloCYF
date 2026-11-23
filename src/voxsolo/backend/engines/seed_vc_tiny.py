@@ -8,9 +8,6 @@ from threading import Event
 
 import numpy as np
 
-from .seed_vc import SeedVcPaths
-
-
 RATE = 48000
 FEATURE_RATE = 16000
 FRAME_MS = 20
@@ -28,12 +25,22 @@ WAV2VEC_NORMALIZATION_EPSILON = 1e-7
 
 
 @dataclass(frozen=True)
-class SeedVcTinyPaths(SeedVcPaths):
+class SeedVcTinyPaths:
+    upstream: Path
+    weights: Path
+
     @classmethod
     def for_app(cls, root: Path):
-        upstream = SeedVcPaths.for_app(root).upstream
-        weights = "models/base/seed-vc-v1-tiny" if getattr(sys, "frozen", False) else ".work/seed-vc-v1-tiny"
-        return cls(upstream, root / weights)
+        if getattr(sys, "frozen", False) or (root / "worker/runtime/seed-vc").is_dir():
+            return cls(root / "worker/runtime/seed-vc", root / "models/base/seed-vc-v1-tiny")
+        upstream = root / ".work/seed-vc-probe/upstream"
+        weights = root / ".work/seed-vc-v1-tiny"
+        if upstream.is_dir() and weights.is_dir():
+            return cls(upstream, weights)
+        bundle = root / "dist/VoxSoloCYF"
+        if (bundle / "models/base/seed-vc-v1-tiny").is_dir():
+            return cls(bundle / "worker/runtime/seed-vc", bundle / "models/base/seed-vc-v1-tiny")
+        return cls(upstream, weights)
 
     def required_file(self, relative: str, *, upstream: bool = False) -> Path:
         path = (self.upstream if upstream else self.weights) / relative
@@ -42,12 +49,15 @@ class SeedVcTinyPaths(SeedVcPaths):
         return path
 
     def speaker_checkpoint(self) -> Path:
-        if not getattr(sys, "frozen", False):
-            return self.required_file("campplus_cn_common.bin", upstream=True)
-        path = self.weights.parent / "seed-vc-v2/funasr/campplus/campplus_cn_common.bin"
-        if not path.is_file():
-            raise FileNotFoundError("Seed-VC Tiny 缺少 CAMPPlus 音色模型。")
-        return path
+        for path in (
+            self.weights / "campplus_cn_common.bin",
+            self.upstream / "campplus_cn_common.bin",
+            # Older bundles kept this shared speaker encoder alongside v2.
+            self.weights.parent / "seed-vc-v2/funasr/campplus/campplus_cn_common.bin",
+        ):
+            if path.is_file():
+                return path
+        raise FileNotFoundError("Seed-VC Tiny 缺少 CAMPPlus 音色模型。")
 
 
 def _length_regulator(torch, config):

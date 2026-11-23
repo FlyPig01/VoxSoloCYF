@@ -237,7 +237,7 @@ class FrontendActionTests(unittest.TestCase):
         self.bridge.toggleSession()
         self.assertFalse(self.bridge.canStart)
         self.assertEqual(self.bridge.liveEngine, "")
-        self.assertEqual(self.bridge.fileEngine, "GPU · Seed-VC v2")
+        self.assertEqual(self.bridge.fileEngine, "GPU · Seed-VC v1 Base")
         self.bridge._command.assert_not_called()
 
     def test_live_gpu_fallback_updates_notice_and_keeps_file_on_gpu(self):

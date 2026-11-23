@@ -45,11 +45,10 @@ class FileVoiceRouteTests(TestCase):
 
         file_engine.warmup.assert_called_once_with(self.worker.cancelled)
         file_engine.convert.assert_called_once()
-        pcm, rate, reference, config, cancel, progress = file_engine.convert.call_args.args
+        pcm, rate, reference, cancel, progress = file_engine.convert.call_args.args
         self.assertIs(pcm, self.audio.pcm)
         self.assertEqual(rate, RATE)
         self.assertEqual(reference, self.voice.reference)
-        self.assertEqual((config.steps, config.intelligibility, config.similarity), (30, 0.7, 0.7))
         self.assertIs(cancel, self.worker.cancelled)
         self.assertTrue(callable(progress))
         self.assertEqual(self.worker.file_event.call_args.args, ("convert_file", "ready"))

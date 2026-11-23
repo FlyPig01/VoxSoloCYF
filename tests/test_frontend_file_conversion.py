@@ -66,11 +66,11 @@ class FileConversionBridgeTests(unittest.TestCase):
 
     def test_switching_file_device_keeps_the_previous_results_actual_engine(self):
         self.convert()
-        self.assertEqual(self.bridge.fileConversion["resultEngine"], "GPU · Seed-VC v2")
+        self.assertEqual(self.bridge.fileConversion["resultEngine"], "GPU · Seed-VC v1 Base")
         self.bridge.setFileCompute("cpu")
         self.assertEqual(self.bridge.fileEngine, "CPU · MeanVC 2")
         self.assertEqual(self.bridge.liveCompute, "gpu")
-        self.assertEqual(self.bridge.fileConversion["resultEngine"], "GPU · Seed-VC v2")
+        self.assertEqual(self.bridge.fileConversion["resultEngine"], "GPU · Seed-VC v1 Base")
         self.bridge._persist()
         self.assertEqual(self.bridge._settings_store.read()["file_compute"], "cpu")
         self.assertEqual(self.bridge._settings_store.read()["live_compute"], "gpu")

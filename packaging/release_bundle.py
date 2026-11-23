@@ -170,11 +170,16 @@ def copy_tree(source: Path, destination: Path) -> None:
 
 def stage_models(stage: Path, repo: Path, lock_path: Path) -> None:
     lock = read_json(lock_path)
+    installed = repo / "dist" / PRODUCT
     files = [(entry["destination"], entry) for entry in lock["models"]]
     for voice in lock["voices"]:
         files += [(f"voices/{voice['id']}/{name}", entry) for name, entry in voice["files"].items()]
     for destination, entry in files:
         source = inside(repo, entry["source"])
+        if not source.is_file():
+            installed_path = entry.get("legacy_destination", destination)
+            current = inside(installed / "models", destination)
+            source = current if current.is_file() else inside(installed / "models", installed_path)
         if not source.is_file() or digest(source) != entry["sha256"]:
             raise ValueError(f"Pinned asset missing or checksum mismatch: {source}")
         target = inside(stage / "models", destination)
@@ -183,16 +188,20 @@ def stage_models(stage: Path, repo: Path, lock_path: Path) -> None:
     for voice in lock["voices"]:
         manifest = {key: value for key, value in voice.items() if key != "files"}
         write_json(stage / "models/voices" / voice["id"] / "voice.json", manifest)
-    sources = {name: {k: v for k, v in entry.items() if k not in ("source", "destination")}
+    sources = {name: {k: v for k, v in entry.items() if k not in ("source", "destination", "legacy_destination")}
                for name, entry in files}
     write_json(stage / "licenses/voice-assets.json",
                {"upstream": lock["upstream"], "mean_model": lock["mean_model"], "assets": sources})
     seed_root = repo / ".work/seed-vc-probe/upstream"
     mean_root = repo / ".work/meanvc2-probe" / ("MeanVC2-" + lock["upstream"]["meanvc2"])
-    shutil.copy2(seed_root / "LICENSE", stage / "licenses/Seed-VC-LICENSE.txt")
-    shutil.copy2(mean_root / "README.md", stage / "licenses/MeanVC2-README.md")
-    shutil.copy2(repo / ".work/voice-reference-probe/reference-manifest.json",
-                 stage / "licenses/AISHELL-3-sources.json")
+    for source, name in (
+        (seed_root / "LICENSE", "Seed-VC-LICENSE.txt"),
+        (mean_root / "README.md", "MeanVC2-README.md"),
+        (repo / ".work/voice-reference-probe/reference-manifest.json", "AISHELL-3-sources.json"),
+    ):
+        if not source.is_file():
+            source = installed / "licenses" / name
+        shutil.copy2(source, stage / "licenses" / name)
 
 
 def inventory(root: Path) -> list[dict]:

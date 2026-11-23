@@ -1,11 +1,11 @@
 # VoxSoloCYF
 
-VoxSoloCYF 是 Windows 本地变声软件，以实时对话变声为主要目标，同时提供录音文件变声。当前实时配置仍待通过音质和延迟验收。 [试听结论](docs/变声质量实测.md#2026-11-23-试听结论)
+VoxSoloCYF 是 Windows 本地变声软件，以实时对话变声为主要目标，同时提供录音文件变声。当前实时配置仍待通过音质和延迟验收。 [当前方案](docs/当前方案.md)
 
 | 用途 | 引擎 |
 | --- | --- |
-| 实时麦克风 | MeanVC 2，现阶段使用 CPU |
-| 音频文件 | Seed-VC v2，使用 NVIDIA CUDA |
+| 实时麦克风 | NVIDIA GPU 用 Seed-VC v1 Tiny，CPU 用 MeanVC 2 |
+| 音频文件 | NVIDIA GPU 用 Seed-VC v1 Base（50 步），CPU 用 MeanVC 2 |
 | 界面 | PySide6 和 Qt Quick/QML |
 | 运行 | 双击 QML 界面程序，由同目录的独立 Python 工作进程处理声音 |
 | 存储 | 模型、设置、日志和导入音色均保存在软件目录 |
@@ -29,4 +29,4 @@ VoxSoloCYF 是 Windows 本地变声软件，以实时对话变声为主要目标
 
 前端和 worker 通过本地命名管道通信。工作进程可用 `VoxSoloWorker.exe --root <软件目录> --list-devices` 枚举设备，结果写入 `data/reports/devices.json`。 [架构说明](ARCHITECTURE.md)
 
-模型配置试听、实机资源数据与迁移目标见 [变声质量实测](docs/变声质量实测.md) · [引擎更换方案](docs/普通话女声引擎更换方案.md)。
+当前结论、实测数据与接入发布见 [当前方案](docs/当前方案.md) · [实测数据](docs/实测数据.md) · [接入与发布](docs/接入与发布.md)。

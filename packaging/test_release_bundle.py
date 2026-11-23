@@ -167,7 +167,7 @@ class ReleaseTransactions(unittest.TestCase):
         stage = self.root / "candidate"
         files = (
             "base/seed-vc-v1-tiny/hift.pt",
-            "base/seed-vc-v2/Plachta/Seed-VC/v2/cfm_small.pth",
+            "base/seed-vc-v1-base/rmvpe.pt",
             "base/meanvc2/preprocess/ckpts/fastu2pp_80ms.pt",
             "base/meanvc2/preprocess/ckpts/fastu2pp_160ms.pt",
         )
@@ -196,6 +196,36 @@ class ReleaseTransactions(unittest.TestCase):
         manifest = release.read_json(stage / "licenses/voice-assets.json")
         self.assertEqual(manifest["mean_model"], "120ms")
         self.assertEqual(set(manifest["assets"]), set(files))
+
+    def test_stage_models_reuses_only_matching_installed_assets(self):
+        repo = self.root / "repo"
+        stage = self.root / "candidate"
+        installed = repo / "dist" / release.PRODUCT
+        destination = "base/seed-vc-v1-tiny/campplus_cn_common.bin"
+        legacy_destination = "base/seed-vc-v2/funasr/campplus/campplus_cn_common.bin"
+        legacy = installed / "models" / legacy_destination
+        legacy.parent.mkdir(parents=True)
+        legacy.write_bytes(b"fixed speaker embedding")
+        license_names = ("Seed-VC-LICENSE.txt", "MeanVC2-README.md", "AISHELL-3-sources.json")
+        (installed / "licenses").mkdir()
+        for name in license_names:
+            (installed / "licenses" / name).write_text(name)
+        lock = repo / "voice-models.json"
+        release.write_json(lock, {"upstream": {"meanvc2": "mean-revision"}, "mean_model": "120ms",
+                                  "voices": [], "models": [{
+                                      "source": ".work/campplus_cn_common.bin",
+                                      "destination": destination,
+                                      "legacy_destination": legacy_destination,
+                                      "sha256": release.digest(legacy),
+                                  }]})
+
+        release.stage_models(stage, repo, lock)
+        self.assertEqual((stage / "models" / destination).read_bytes(), legacy.read_bytes())
+        self.assertFalse((stage / "models" / legacy_destination).exists())
+        self.assertIn(destination, release.read_json(stage / "licenses/voice-assets.json")["assets"])
+        legacy.write_bytes(b"mismatched speaker embedding")
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            release.stage_models(self.root / "rejected", repo, lock)
 
     def test_source_snapshot_captures_new_import_and_isolated_qml(self):
         repo = self.root / "repo"

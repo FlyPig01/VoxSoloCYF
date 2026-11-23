@@ -2,7 +2,7 @@
 
 ENGINE_NAMES = {
     "live": {"cpu": "MeanVC 2", "gpu": "Seed-VC v1 Tiny"},
-    "file": {"cpu": "MeanVC 2", "gpu": "Seed-VC v2"},
+    "file": {"cpu": "MeanVC 2", "gpu": "Seed-VC v1 Base"},
 }
 
 

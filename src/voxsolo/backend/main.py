@@ -459,9 +459,7 @@ class Worker:
 
     def convert_with_engine(self, source, voice, device):
         if device == "gpu":
-            from voxsolo.backend.engines.seed_vc import SeedVcConfig
-
-            inputs = (voice.reference, SeedVcConfig(steps=30, intelligibility=0.7, similarity=0.7))
+            inputs = (voice.reference,)
         else:
             speaker = self.cpu_speaker(voice)
             if speaker is None:
