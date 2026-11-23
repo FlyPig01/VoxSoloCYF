@@ -62,7 +62,7 @@ class FrontendActionTests(unittest.TestCase):
         bridge._command = Mock(return_value=True)
         bridge.toggleSession()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb1711",
+            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb1711", "compute_device": "gpu",
         })
         bridge._state = "running"
         bridge.setVoice("ssb0009")
@@ -93,7 +93,7 @@ class FrontendActionTests(unittest.TestCase):
         self.assertEqual(settings.read()["unrelated"], "keep")
         bridge.toggleSession()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": 3, "mode": "cable", "voice_id": "ssb0009",
+            "input": 2, "output": 4, "monitor": 3, "mode": "cable", "voice_id": "ssb0009", "compute_device": "gpu",
         })
 
     def test_converted_output_status_follows_worker_and_stops_once(self):
@@ -108,7 +108,7 @@ class FrontendActionTests(unittest.TestCase):
 
         bridge.useConverted()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb0009",
+            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb0009", "compute_device": "gpu",
         })
         self.assertEqual(bridge.routePhase, "starting")
         bridge._on_message({"event": "status", "data": {"state": "running", "operation": "start"}})
@@ -140,6 +140,76 @@ class FrontendActionTests(unittest.TestCase):
         bridge._on_message({"event": "virtual_microphone_test", "data": {"ok": True}})
         self.assertEqual(bridge.virtualMicrophoneResult, "测试通过，虚拟麦克风已收到测试音。")
 
+    def test_external_input_distinguishes_cable_from_windows_defaults(self):
+        bridge = self.bridge
+        bridge._pending[1] = ("list_devices", 0)
+        result = {"inputs": [], "outputs": [], "cable": 4,
+                  "virtual_microphone": {"name": "CABLE Output", "endpoint_id": "cable"}}
+
+        for matches, ready, label in (
+            ((), False, "Windows 默认麦克风尚未指向虚拟麦克风"),
+            (("communications",), False, "Windows 只有部分默认麦克风用途指向虚拟麦克风"),
+            (("console", "multimedia", "communications"), True,
+             "Windows 普通录音和通话的默认麦克风均为虚拟麦克风"),
+        ):
+            bridge._pending[1] = ("list_devices", 0)
+            defaults = {role: {"endpoint_id": "cable" if role in matches else "mic"}
+                        for role in ("console", "multimedia", "communications")}
+            bridge._on_message({"id": 1, "ok": True, "result": {**result, "default_capture": defaults}})
+            self.assertEqual(bridge.externalInputReady, ready)
+            self.assertEqual(bridge.externalInputStatus, label)
+            self.assertEqual(bridge.defaultCaptureReadable, True)
+            if not matches:
+                self.assertIn("分别设为默认设备和默认通信设备", bridge.virtualMicrophoneSetupHint)
+            elif matches == ("communications",):
+                self.assertIn("普通录音还未设好", bridge.virtualMicrophoneSetupHint)
+            if ready:
+                self.assertEqual(bridge.virtualMicrophoneSetupHint, "")
+
+    def test_default_input_names_and_role_query_failures_are_distinguished(self):
+        bridge = self.bridge
+        bridge._pending[1] = ("list_devices", 0)
+        defaults = {
+            "console": {"endpoint_id": "game-mic", "name": "游戏麦克风"},
+            "multimedia": {"endpoint_id": "recording-mic", "name": "录音麦克风"},
+            "communications": None,
+        }
+        bridge._on_message({"id": 1, "ok": True, "result": {
+            "inputs": [], "outputs": [], "cable": 4,
+            "virtual_microphone": {"name": "CABLE Output", "endpoint_id": "cable"},
+            "default_capture": defaults,
+        }})
+
+        self.assertEqual(bridge.defaultCaptureConsoleName, "游戏麦克风")
+        self.assertEqual(bridge.defaultCaptureMultimediaName, "录音麦克风")
+        self.assertEqual(bridge.defaultCaptureCommunicationsName, "未设置")
+        self.assertTrue(bridge.defaultCaptureOrdinaryRolesDiffer)
+        self.assertTrue(bridge.defaultCaptureReadable)
+
+        bridge._pending[2] = ("list_devices", 0)
+        bridge._on_message({"id": 2, "ok": True, "result": {
+            "inputs": [], "outputs": [], "cable": 4,
+            "virtual_microphone": {"name": "CABLE Output", "endpoint_id": "cable"},
+            "default_capture": {}, "default_capture_error": True,
+        }})
+        self.assertFalse(bridge.defaultCaptureReadable)
+        self.assertEqual(bridge.externalInputStatus, "暂时无法确认 Windows 默认麦克风")
+        self.assertEqual(bridge.defaultCaptureMultimediaName, "暂时无法读取")
+        self.assertEqual(bridge.virtualMicrophoneSetupHint, "")
+
+    def test_startup_overlay_state_is_separate_from_runtime_errors(self):
+        bridge = StudioBridge(Path(self.directory.name))
+        self.addCleanup(bridge.deleteLater)
+        self.assertFalse(bridge.startupReady)
+        bridge._on_failure("启动失败")
+        self.assertEqual(bridge.startupError, "启动失败")
+        self.assertFalse(bridge.startupReady)
+
+        bridge._startup_complete = True
+        bridge._startup_error = ""
+        bridge._on_failure("运行中断")
+        self.assertEqual(bridge.startupError, "")
+
     def test_imported_reference_can_be_file_only(self):
         bridge = self.bridge
         bridge.preview = False
@@ -167,8 +237,35 @@ class FrontendActionTests(unittest.TestCase):
         self.bridge.toggleSession()
         self.assertFalse(self.bridge.canStart)
         self.assertEqual(self.bridge.liveEngine, "")
-        self.assertEqual(self.bridge.fileEngine, "Seed-VC v2")
+        self.assertEqual(self.bridge.fileEngine, "GPU · Seed-VC v2")
         self.bridge._command.assert_not_called()
+
+    def test_live_gpu_fallback_updates_notice_and_keeps_file_on_gpu(self):
+        bridge = self.bridge
+        bridge._connected = True
+        self.assertEqual((bridge.liveCompute, bridge.fileCompute), ("gpu", "gpu"))
+        bridge._on_message({"event": "compute_fallback", "data": {
+            "mode": "live", "reason": "GPU 实时引擎无法启动",
+        }})
+        self.assertEqual((bridge.liveCompute, bridge.fileCompute), ("cpu", "gpu"))
+        self.assertIn("已自动切换到 CPU", bridge.liveComputeNotice)
+        self.assertIn("GPU 实时引擎无法启动", bridge.liveComputeNotice)
+
+    def test_first_connection_with_no_gpu_selects_cpu_and_explains_why(self):
+        bridge = self.bridge
+        bridge._identity = {"build_id": "source", "product_version": bridge.appVersion}
+        bridge._pending[1] = ("hello", 0)
+        bridge._command = Mock(return_value=True)
+        bridge._on_message({"id": 1, "ok": True, "result": {
+            **bridge._identity,
+            "protocol_version": 1,
+            "capabilities": {"live_conversion": True, "file_conversion": True},
+            "gpu_unavailable_reason": "未检测到可用的 NVIDIA GPU 或驱动",
+            "voices": [{"id": "ssb0009", "name": "音色 A", "cpu": True, "gpu": True}],
+        }})
+        self.assertEqual((bridge.liveCompute, bridge.fileCompute), ("cpu", "cpu"))
+        self.assertEqual(bridge.liveEngine, "CPU · MeanVC 2")
+        self.assertIn("未检测到可用的 NVIDIA GPU 或驱动", bridge.fileComputeNotice)
 
 
 if __name__ == "__main__":

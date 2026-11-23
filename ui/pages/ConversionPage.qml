@@ -138,6 +138,29 @@ Item {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            SectionLabel { text: qsTr("处理设备") }
+                            SegmentedChoice {
+                                objectName: "fileComputeChoice"
+                                optionWidth: 75
+                                options: [{ key: "gpu", label: "GPU" }, { key: "cpu", label: "CPU" }]
+                                selectedKey: page.vm.fileCompute
+                                enabled: page.conversion.canChoose === true
+                                onSelected: function(key) { page.vm.setFileCompute(key); }
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            text: page.vm.fileComputeNotice
+                            wrapMode: Text.Wrap
+                            color: T.Theme.secondary
+                            font.pixelSize: T.Theme.fontCaption
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
                             spacing: T.Theme.spaceSmall
 
                             SectionLabel { text: qsTr("音色") }
@@ -244,10 +267,22 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: page.conversion.hasResult ? qsTr("对比试听") : qsTr("试听")
+                            text: page.conversion.hasResult && page.conversion.resultEngine
+                                  ? qsTr("对比试听 · %1").arg(page.conversion.resultEngine)
+                                  : page.conversion.hasResult ? qsTr("对比试听") : qsTr("试听")
                             color: T.Theme.text
                             font.pixelSize: T.Theme.fontSection
                             font.weight: Font.DemiBold
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: page.conversion.hasResult && !!page.conversion.resultVoice
+                            text: page.conversion.resultVoice || ""
+                            textFormat: Text.PlainText
+                            color: T.Theme.secondary
+                            font.pixelSize: T.Theme.fontCaption
+                            elide: Text.ElideRight
                         }
 
                         Text {

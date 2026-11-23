@@ -2,7 +2,6 @@
 
 import ctypes
 from ctypes import wintypes
-import json
 from multiprocessing import AuthenticationError
 from multiprocessing.connection import Client
 import os

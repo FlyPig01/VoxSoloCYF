@@ -6,7 +6,7 @@ Run a staged build from the repository:
 .\packaging\build-voxsolo.ps1
 ~~~
 
-The build uses the existing Python 3.12 environment and locally prepared probe dependencies under .work/seed-vc-probe/site-packages and .work/meanvc2-probe/deps. It pins model contents and provenance in locks/voice-models.json. It stages Seed-VC v2 and MeanVC 2's 40 ms weights, two verified AISHELL-3 references and their MeanVC 2 speaker embeddings. The worker includes one CUDA-enabled PyTorch runtime for Seed and runs MeanVC 2 on CPU.
+The build uses the existing Python 3.12 environment and locally prepared probe dependencies under `.work/seed-vc-probe/site-packages` and `.work/meanvc2-probe/deps`. It pins model contents and provenance in `locks/voice-models.json`. The worker stages Seed-VC v2 for GPU file conversion, Seed-VC v1 Tiny for GPU real-time conversion, and MeanVC 2 for both CPU routes. The two MeanVC 2 routes share the 120＋40 ms conversion model and Vocos, with 160 ms and 80 ms content encoders for file and real-time conversion respectively. The worker carries one CUDA-enabled PyTorch runtime and two AISHELL-3 references with their MeanVC 2 speaker embeddings.
 
 Both executables and the QML tree come from one source snapshot. Publisher reports include executable identities, model hashes and actual sizes. PyInstaller outputs move into the candidate on the same volume; the candidate lives under dist/.staging/<build-id>/VoxSoloCYF.
 
@@ -17,7 +17,7 @@ Verify a candidate or test it from a Chinese path:
 .venv\Scripts\voxsolo-python.exe -B packaging\check-portable-release.py --source '<printed staging path>'
 ~~~
 
-The build runs offline startup, worker handshake and device enumeration. Run actual Seed file conversion and MeanVC 2 audio tests on the candidate separately. The relocation check uses hard links for unchanged runtime and model files where supported.
+The build runs offline startup, worker handshake and device enumeration. Check both file routes and both real-time routes on the candidate. The relocation check uses hard links for unchanged runtime and model files where supported.
 
 Publish to dist/VoxSoloCYF after closing both executables:
 

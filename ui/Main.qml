@@ -18,10 +18,18 @@ ApplicationWindow {
     title: qsTr("VoxSoloCYF")
     color: T.Theme.background
     font.family: T.Theme.fontFamily
-    property int page: 0
+    property string page: "home"
+    readonly property var navigationPages: [
+        {key: "home", title: qsTr("首页")},
+        {key: "voices", title: qsTr("音色库")},
+        {key: "conversion", title: qsTr("音频变声")},
+        {key: "settings", title: qsTr("设置")}
+    ]
+    readonly property int pageIndex: navigationPages.findIndex(item => item.key === page)
     property var appBridge: studio
     property bool closeToTray: false
     readonly property bool running: appBridge.state === "running"
+    readonly property bool startupReady: appBridge.startupReady
 
     onClosing: function(event) {
         if (window.closeToTray && window.appBridge.trayAvailable) {
@@ -36,6 +44,7 @@ ApplicationWindow {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         color: T.Theme.surface
+        enabled: window.startupReady
         Rectangle { width: 1; height: parent.height; anchors.right: parent.right; color: T.Theme.border }
         ColumnLayout {
             anchors.fill: parent
@@ -52,7 +61,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 implicitHeight: navigation.implicitHeight
                 Rectangle {
-                    y: window.page * (height + navigation.spacing)
+                    y: window.pageIndex * (height + navigation.spacing)
                     width: parent.width
                     height: 44
                     radius: 8
@@ -73,24 +82,23 @@ ApplicationWindow {
                     spacing: T.Theme.spaceTight
 
                     Repeater {
-                        model: [qsTr("首页"), qsTr("音色库"), qsTr("音频变声"), qsTr("训练"), qsTr("设置")]
+                        model: window.navigationPages
                         delegate: Button {
                             id: navButton
-                            required property int index
-                            required property string modelData
-                            readonly property bool current: window.page === index
-                            objectName: "navigation-" + index
+                            required property var modelData
+                            readonly property bool current: window.page === modelData.key
+                            objectName: "navigation-" + modelData.key
                             Layout.fillWidth: true
                             Layout.preferredHeight: 44
                             leftPadding: 20
                             rightPadding: 10
                             hoverEnabled: true
-                            Accessible.name: modelData
+                            Accessible.name: modelData.title
                             Accessible.checkable: true
                             Accessible.checked: current
-                            onClicked: window.page = index
-                            Keys.onReturnPressed: window.page = index
-                            Keys.onEnterPressed: window.page = index
+                            onClicked: window.page = modelData.key
+                            Keys.onReturnPressed: window.page = modelData.key
+                            Keys.onEnterPressed: window.page = modelData.key
 
                             contentItem: RowLayout {
                                 spacing: 11
@@ -99,14 +107,14 @@ ApplicationWindow {
                                     Behavior on x { NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
                                 }
                                 NavIcon {
-                                    kind: navButton.index
+                                    kind: navButton.modelData.key
                                     stroke: navButton.current ? T.Theme.accent : T.Theme.secondary
                                     Layout.preferredWidth: 19; Layout.preferredHeight: 20
                                     scale: navButton.down ? 0.95 : navButton.hovered || navButton.visualFocus ? 1.14 : 1
                                     Behavior on scale { NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
                                 }
                                 Text {
-                                    text: navButton.modelData
+                                    text: navButton.modelData.title
                                     color: navButton.current ? T.Theme.accent : T.Theme.secondary
                                     font.pixelSize: 13
                                     font.weight: navButton.current ? Font.DemiBold : Font.Normal
@@ -136,16 +144,18 @@ ApplicationWindow {
             }
             Item { Layout.fillHeight: true }
             Rectangle { Layout.fillWidth: true; height: 1; color: T.Theme.border; Layout.bottomMargin: 10 }
-            RowLayout {
-                spacing: 7
-                Rectangle { width: 5; height: 5; radius: 3; color: T.Theme.accent }
-                Text { text: qsTr("声音在本机处理"); color: T.Theme.muted; font.pixelSize: T.Theme.fontCaption }
+            Text {
+                objectName: "appVersionLabel"
+                text: window.appBridge.appVersion
+                color: T.Theme.muted
+                font.pixelSize: T.Theme.fontCaption
             }
             Text { visible: window.appBridge.previewMode; text: qsTr("界面预览"); color: T.Theme.muted; font.pixelSize: T.Theme.fontCaption; Layout.topMargin: T.Theme.spaceTight }
         }
     }
 
     ColumnLayout {
+        id: applicationContent
         anchors.left: sidebar.right
         anchors.right: parent.right
         anchors.top: parent.top
@@ -155,16 +165,16 @@ ApplicationWindow {
         anchors.topMargin: 32
         anchors.bottomMargin: 20
         spacing: 20
+        enabled: window.startupReady
         StackLayout {
             id: pages
             objectName: "pageStack"
-            currentIndex: window.page
+            currentIndex: window.pageIndex
             Layout.fillWidth: true
             Layout.fillHeight: true
-            HomePage { vm: window.appBridge; onNavigate: function(destination) { window.page = destination; } }
+            HomePage { vm: window.appBridge; onSettingsRequested: window.page = "settings" }
             VoicesPage { vm: window.appBridge }
             ConversionPage { vm: window.appBridge }
-            TrainingPage { vm: window.appBridge }
             SettingsPage { vm: window.appBridge }
         }
         Rectangle {
@@ -197,6 +207,112 @@ ApplicationWindow {
             Rectangle { width: 5; height: 5; radius: 3; color: window.appBridge.state === "error" ? T.Theme.danger : window.running ? T.Theme.accent : T.Theme.muted }
             Text { text: window.appBridge.message; color: window.appBridge.state === "error" ? T.Theme.danger : T.Theme.secondary; font.pixelSize: T.Theme.fontCaption; Layout.fillWidth: true; elide: Text.ElideRight }
             Text { text: window.running ? qsTr("麦克风已开启") : ""; color: T.Theme.accent; font.pixelSize: T.Theme.fontCaption }
+        }
+    }
+
+    FocusScope {
+        id: startupCurtain
+        objectName: "startupCurtain"
+        z: 1000
+        anchors.fill: parent
+        visible: !window.startupReady || dismissing
+        enabled: visible
+        focus: visible
+        activeFocusOnTab: true
+        property bool dismissing: false
+        property bool observedReady: window.startupReady
+        opacity: window.startupReady ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        Keys.onPressed: function(event) { event.accepted = true; }
+
+        onVisibleChanged: if (visible) forceActiveFocus()
+
+        Connections {
+            target: window.appBridge
+            function onStartupReadyChanged() {
+                if (window.startupReady && !startupCurtain.observedReady) {
+                    startupCurtain.dismissing = true;
+                    dismissTimer.start();
+                } else if (!window.startupReady) {
+                    startupCurtain.dismissing = false;
+                    dismissTimer.stop();
+                }
+                startupCurtain.observedReady = window.startupReady;
+            }
+        }
+
+        Timer {
+            id: dismissTimer
+            interval: 280
+            onTriggered: startupCurtain.dismissing = false
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: T.Theme.background
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                hoverEnabled: true
+                onPressed: function(mouse) { mouse.accepted = true; }
+                onClicked: function(mouse) { mouse.accepted = true; }
+                onWheel: function(wheel) { wheel.accepted = true; }
+            }
+        }
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 48, 360)
+            spacing: 9
+
+            Item {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 190
+                Layout.preferredHeight: 190
+                VoiceWave {
+                    anchors.centerIn: parent
+                    width: 190
+                    height: 190
+                    waveState: "preparing"
+                    motionEnabled: startupCurtain.visible && window.visibility !== Window.Minimized
+                }
+                Image {
+                    anchors.centerIn: parent
+                    width: 66
+                    height: 66
+                    source: "assets/app-icon.svg"
+                    sourceSize.width: 132
+                    sourceSize.height: 132
+                    fillMode: Image.PreserveAspectFit
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("正在打开 VoxSoloCYF")
+                horizontalAlignment: Text.AlignHCenter
+                color: T.Theme.text
+                font.pixelSize: T.Theme.fontSection
+                font.weight: Font.DemiBold
+            }
+            Text {
+                objectName: "startupStatus"
+                Layout.fillWidth: true
+                text: window.appBridge.startupError.length > 0
+                      ? window.appBridge.startupError : window.appBridge.startupMessage
+                horizontalAlignment: Text.AlignHCenter
+                color: window.appBridge.startupError.length > 0 ? T.Theme.danger : T.Theme.secondary
+                font.pixelSize: T.Theme.fontBody
+                wrapMode: Text.Wrap
+            }
+            StudioButton {
+                Layout.alignment: Qt.AlignHCenter
+                visible: window.appBridge.startupError.length > 0
+                text: qsTr("重试")
+                iconName: "retry"
+                tone: "primary"
+                onClicked: window.appBridge.retry()
+            }
         }
     }
 }

@@ -21,30 +21,36 @@ class MeanVcPaths:
     runtime: Path
     weights: Path
     model: str = "40ms"
+    fast_encoder: bool = False
 
     def __post_init__(self):
         if self.model not in ("40ms", "120ms"):
             raise ValueError("MeanVC 2 档位无效。")
 
     @classmethod
-    def for_app(cls, root: Path, model: str = "40ms"):
+    def for_app(cls, root: Path, model: str = "40ms", *, fast_encoder: bool = False):
         if getattr(sys, "frozen", False):
-            return cls(root / "worker/runtime/meanvc2", root / "models/base/meanvc2", model)
+            return cls(root / "worker/runtime/meanvc2", root / "models/base/meanvc2", model, fast_encoder)
         probe = root / ".work/meanvc2-probe"
         upstream = probe / f"MeanVC2-{UPSTREAM_REVISION}"
-        return cls(upstream / "runtime", upstream, model)
+        return cls(upstream / "runtime", upstream, model, fast_encoder)
 
     def load_runtime(self):
         if not (self.runtime / "run_rt.py").is_file():
             raise FileNotFoundError("缺少 MeanVC 2 实时运行文件。")
-        runtime = str(self.runtime.resolve())
-        if runtime not in sys.path:
-            sys.path.insert(0, runtime)
         if not getattr(sys, "frozen", False):
             dependencies = str(self.runtime.parent.parent / "deps")
             if dependencies not in sys.path:
                 sys.path.append(dependencies)
-        return import_module("run_rt")
+        runtime = self.runtime.resolve()
+        search_path = sys.path.copy()
+        sys.path.insert(0, str(runtime))
+        try:
+            return import_module("run_rt")
+        finally:
+            # Upstream also inserts runtime/src while loading. Its modules.py
+            # would otherwise shadow Seed-VC's top-level modules package.
+            sys.path[:] = search_path
 
     def checkpoint(self, relative: str) -> Path:
         path = self.weights / relative
@@ -69,7 +75,7 @@ def _runner_type(runtime):
         def __init__(self, paths: MeanVcPaths, embedding, device: str):
             torch = runtime.torch
             self.device = device
-            settings = runtime.MODEL_PATHS[paths.model]
+            settings = runtime.MODEL_PATHS["40ms" if paths.fast_encoder else paths.model]
             self._bn_window = settings["bn_window"]
             self._bn_stride = settings["bn_stride"]
             self._required_cache_size = settings["required_cache_size"]
@@ -178,6 +184,10 @@ class MeanVcEngine:
             raise ValueError("MeanVC 2 设备必须为 CPU 或 CUDA。")
         self.paths = paths
         self.block_ms = int(paths.model.removesuffix("ms"))
+        self.output_hold_ms = 0
+        if paths.fast_encoder:
+            self.block_ms = 20
+            self.output_hold_ms = 70
         self.speaker = speaker
         self.device = device
         self.runner = None
@@ -224,6 +234,12 @@ class MeanVcEngine:
         if self._torch_threads is not None:
             self.torch.set_num_threads(self._torch_threads)
             self._torch_threads = None
+
+    def unload(self):
+        self.restore_threads()
+        self.runner = self.torch = None
+        self._warm = False
+        self.reset()
 
     def reset(self):
         self._downstate = np.zeros(len(_RESAMPLE_FILTER) - 1, dtype=np.float32)

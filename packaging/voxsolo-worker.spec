@@ -12,7 +12,14 @@ asset_lock = json.loads((source_root / "locks/voice-models.json").read_text(enco
 repo_root = Path(os.environ.get("VOXSOLO_REPO_ROOT", str(repo))).resolve()
 seed = repo_root / ".work/seed-vc-probe/upstream"
 mean = repo_root / ".work/meanvc2-probe" / ("MeanVC2-" + asset_lock["upstream"]["meanvc2"]) / "runtime"
-datas = [(str(seed / "configs/v2/vc_wrapper.yaml"), "seed-vc/configs/v2")]
+datas = [
+    (str(seed / relative), str(Path("seed-vc") / Path(relative).parent))
+    for relative in (
+        "configs/v2/vc_wrapper.yaml",
+        "configs/presets/config_dit_mel_seed_uvit_xlsr_tiny.yml",
+        "configs/hifigan.yml",
+    )
+]
 for root, folder, sources in (
     (seed, "seed-vc", [seed / "hf_utils.py", *(seed / "modules").rglob("*.py")]),
     (mean, "meanvc2", [mean / "run_rt.py", *(mean / "src").rglob("*.py")]),
@@ -31,6 +38,7 @@ hiddenimports = [
     "modules.v2.length_regulator", "modules.v2.vc_wrapper", "modules.campplus.DTDNN",
     "modules.astral_quantization.default_model", "modules.astral_quantization.convnext",
     "modules.astral_quantization.bsq", "modules.bigvgan.bigvgan",
+    "modules.commons", "modules.flow_matching", "modules.hifigan.generator", "modules.hifigan.f0_predictor",
     "torchaudio.compliance.kaldi", "torchaudio.transforms", "x_transformers.x_transformers",
 ]
 

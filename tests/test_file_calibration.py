@@ -24,6 +24,8 @@ class FileVoiceRouteTests(TestCase):
         outbox.start()
         self.addCleanup(outbox.stop)
         self.worker = Worker(self.root, Mock(), Mock())
+        self.worker.gpu_reason = ""
+        self.worker.file_device = "gpu"
         self.worker.file_event = Mock()
         self.voice = Voice("reference", "Test voice", "reference", "local", "source license",
                            self.root / "参考.wav", None)
@@ -83,3 +85,22 @@ class FileVoiceRouteTests(TestCase):
             self.worker.dispatch("switch_source", {"source": "raw"})
         self.assertIsNone(self.worker.job)
         self.worker.audio.capture.assert_not_called()
+
+    def test_unavailable_gpu_routes_file_to_cpu_and_reports_engine(self):
+        self.worker.gpu_reason = "未检测到可用的 NVIDIA GPU 或驱动"
+        self.worker.send = Mock()
+        speaker = self.root / "speaker.npy"
+        voice = Voice(self.voice.id, "Test voice", "reference", "local", "source license",
+                      self.voice.reference, speaker)
+        self.worker.voices[voice.id] = voice
+        cpu_engine = Mock()
+        cpu_engine.convert.return_value = self.audio.pcm.copy()
+        with (
+            patch("voxsolo.backend.session.file_conversion.read_source_audio", return_value=self.audio),
+            patch("voxsolo.backend.engines.meanvc2_file.MeanVcFileEngine", return_value=cpu_engine),
+        ):
+            self.worker.convert_file(self.args)
+        self.assertEqual(cpu_engine.convert.call_args.args[2], speaker)
+        self.assertEqual(self.worker.file_event.call_args.kwargs["engine"], "CPU · MeanVC 2")
+        events = [entry.args[0]["event"] for entry in self.worker.send.call_args_list]
+        self.assertIn("compute_fallback", events)

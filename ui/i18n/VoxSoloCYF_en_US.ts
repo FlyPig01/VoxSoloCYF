@@ -332,54 +332,92 @@
         <source>设备</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>安装虚拟麦克风</source>
+        <translation>Install virtual microphone</translation>
+    </message>
+    <message>
+        <source>将从 VB-Audio 下载驱动，校验签名后启动厂商安装程序。Windows 会请求管理员授权，安装后可能需要重启。</source>
+        <translation>The VB-Audio driver will be downloaded, its signature verified, and the vendor installer started. Windows will request administrator approval. A restart may be required.</translation>
+    </message>
+    <message>
+        <source>虚拟麦克风</source>
+        <translation>Virtual microphone</translation>
+    </message>
+    <message>
+        <source>普通录音</source>
+        <translation>Recording</translation>
+    </message>
+    <message>
+        <source>通话</source>
+        <translation>Calls</translation>
+    </message>
+    <message>
+        <source>语音命令 / 游戏</source>
+        <translation>Voice commands / games</translation>
+    </message>
+    <message>
+        <source>设置 Windows 麦克风</source>
+        <translation>Set Windows microphone</translation>
+    </message>
+    <message>
+        <source>测试连接</source>
+        <translation>Test connection</translation>
+    </message>
+    <message>
+        <source>使用系统默认麦克风的应用会跟随上方设置。单独指定过麦克风的应用需改为“系统默认”。</source>
+        <translation>Apps using the Windows default microphone follow the settings above. For apps with a microphone selected individually, choose “System default”.</translation>
+    </message>
+    <message>
+        <source>停止变声后，虚拟麦克风不再输出。需要原声时，在 Windows 录制设备中切回实体麦克风。</source>
+        <translation>The virtual microphone stops outputting when voice conversion stops. To use your original voice, switch back to your physical microphone in Windows recording devices.</translation>
+    </message>
 </context>
 <context>
     <name>Main</name>
     <message>
         <location filename="../Main.qml" line="18"/>
-        <location filename="../Main.qml" line="41"/>
+        <location filename="../Main.qml" line="56"/>
         <source>VoxSoloCYF</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Main.qml" line="68"/>
+        <location filename="../Main.qml" line="23"/>
         <source>首页</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Main.qml" line="68"/>
+        <location filename="../Main.qml" line="24"/>
         <source>音色库</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Main.qml" line="68"/>
+        <location filename="../Main.qml" line="25"/>
         <source>音频变声</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Main.qml" line="68"/>
-        <source>训练</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Main.qml" line="68"/>
+        <location filename="../Main.qml" line="26"/>
         <source>设置</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Main.qml" line="143"/>
-        <source>声音在本机处理</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Main.qml" line="145"/>
+        <location filename="../Main.qml" line="151"/>
         <source>界面预览</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Main.qml" line="200"/>
+        <location filename="../Main.qml" line="205"/>
         <source>麦克风已开启</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>正在打开 VoxSoloCYF</source>
+        <translation>Opening VoxSoloCYF</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
     </message>
 </context>
 <context>
@@ -387,11 +425,6 @@
     <message>
         <location filename="../pages/SettingsPage.qml" line="44"/>
         <source>设置</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/SettingsPage.qml" line="44"/>
-        <source>设备、声音与软件偏好。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -406,8 +439,8 @@
     </message>
     <message>
         <location filename="../pages/SettingsPage.qml" line="67"/>
-        <source>麦克风</source>
-        <translation type="unfinished"></translation>
+        <source>实体麦克风</source>
+        <translation>Physical microphone</translation>
     </message>
     <message>
         <location filename="../pages/SettingsPage.qml" line="67"/>
@@ -421,8 +454,8 @@
     </message>
     <message>
         <location filename="../pages/SettingsPage.qml" line="68"/>
-        <source>耳机输出</source>
-        <translation type="unfinished"></translation>
+        <source>监听耳机</source>
+        <translation>Monitoring headphones</translation>
     </message>
     <message>
         <location filename="../pages/SettingsPage.qml" line="187"/>
@@ -517,38 +550,27 @@
     </message>
     <message>
         <location filename="../pages/SettingsPage.qml" line="87"/>
-        <source>设置虚拟麦克风</source>
-        <translation type="unfinished"></translation>
+        <source>其他软件收音</source>
+        <translation>Microphone for other apps</translation>
     </message>
     <message>
-        <location filename="../pages/SettingsPage.qml" line="101"/>
-        <source>复制设备名</source>
-        <translation type="unfinished"></translation>
+        <source>在「录制」页将 CABLE Output 设为默认设备和默认通信设备。</source>
+        <translation>On the Recording tab, set CABLE Output as the default device and the default communications device.</translation>
     </message>
     <message>
         <location filename="../pages/SettingsPage.qml" line="119"/>
-        <source>虚拟麦克风是 Windows 的默认输入之一。退出后，跟随系统默认的应用可能收不到声音。</source>
-        <translation type="unfinished"></translation>
+        <source>退出 VoxSoloCYF 后，使用虚拟麦克风的应用将收不到声音。</source>
+        <translation>Apps using the virtual microphone will receive silence after you quit VoxSoloCYF.</translation>
     </message>
     <message>
         <location filename="../pages/SettingsPage.qml" line="120"/>
         <location filename="../pages/SettingsPage.qml" line="152"/>
         <source>打开录制设备</source>
-        <translation type="unfinished"></translation>
+        <translation>Open recording devices</translation>
     </message>
     <message>
         <location filename="../pages/SettingsPage.qml" line="127"/>
         <source>测试虚拟麦克风</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/SettingsPage.qml" line="144"/>
-        <source>应用音量混合器</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../pages/SettingsPage.qml" line="163"/>
-        <source>正在使用这个虚拟麦克风的应用会收到测试音。</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -605,87 +627,82 @@
     </message>
 </context>
 <context>
-    <name>TrainingPage</name>
+    <name>VoxSoloCYF</name>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="19"/>
-        <source>训练</source>
-        <translation type="unfinished"></translation>
+        <source>正在检查 Windows 麦克风…</source>
+        <translation>Checking Windows microphones…</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="20"/>
-        <source>使用已获授权的录音训练并导出音色。</source>
-        <translation type="unfinished"></translation>
+        <source>未检测到可用的虚拟麦克风</source>
+        <translation>No usable virtual microphone was detected</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="24"/>
-        <source>训练功能尚未开放。当前可直接使用随软件附带的音色。</source>
-        <translation type="unfinished"></translation>
+        <source>暂时无法确认 Windows 默认麦克风</source>
+        <translation>Could not read the Windows default microphones</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="36"/>
-        <source>准备录音</source>
-        <translation type="unfinished"></translation>
+        <source>Windows 普通录音和通话的默认麦克风均为虚拟麦克风</source>
+        <translation>The Windows defaults for recording and calls are both the virtual microphone</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="36"/>
-        <source>单人、清晰、少噪声</source>
-        <translation type="unfinished"></translation>
+        <source>Windows 只有部分默认麦克风用途指向虚拟麦克风</source>
+        <translation>Only some Windows default microphone roles use the virtual microphone</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="37"/>
-        <source>训练音色</source>
-        <translation type="unfinished"></translation>
+        <source>Windows 默认麦克风尚未指向虚拟麦克风</source>
+        <translation>The Windows default microphones do not use the virtual microphone yet</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="37"/>
-        <source>选择数据并设置训练</source>
-        <translation type="unfinished"></translation>
+        <source>通话默认已设好。普通录音还未设好，右键 %1，选「设置为默认设备」。</source>
+        <translation>The calls default is set. For regular recording, right-click %1 and choose “Set as Default Device”.</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="38"/>
-        <location filename="../pages/TrainingPage.qml" line="88"/>
-        <source>导出音色</source>
-        <translation type="unfinished"></translation>
+        <source>普通录音默认已设好。通话还未设好，右键 %1，选「设置为默认通信设备」。</source>
+        <translation>The recording default is set. For calls, right-click %1 and choose “Set as Default Communications Device”.</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="38"/>
-        <source>放入音色库使用</source>
-        <translation type="unfinished"></translation>
+        <source>普通录音和通话默认都未设好。右键 %1，分别设为默认设备和默认通信设备。</source>
+        <translation>Neither recording nor calls uses the virtual microphone yet. Right-click %1 and set it as both the default device and the default communications device.</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="66"/>
-        <source>训练录音目录</source>
-        <translation type="unfinished"></translation>
+        <source>上方仍显示其他设备的项目，需要改为 %1。</source>
+        <translation>Change the roles above that still show another device to %1.</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="67"/>
-        <source>尚未添加训练录音</source>
-        <translation type="unfinished"></translation>
+        <source>暂时无法读取</source>
+        <translation>Temporarily unavailable</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="71"/>
-        <source>选择目录</source>
-        <translation type="unfinished"></translation>
+        <source>未设置</source>
+        <translation>Not set</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="86"/>
-        <source>训练任务</source>
-        <translation type="unfinished"></translation>
+        <source>未命名设备</source>
+        <translation>Unnamed device</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="93"/>
-        <source>暂无训练任务</source>
-        <translation type="unfinished"></translation>
+        <source>正在检测收音设备…</source>
+        <translation>Checking recording devices…</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="94"/>
-        <source>添加训练录音后，任务进度和导出结果会显示在这里。</source>
-        <translation type="unfinished"></translation>
+        <source>需要安装或启用虚拟麦克风</source>
+        <translation>Install or enable the virtual microphone</translation>
     </message>
     <message>
-        <location filename="../pages/TrainingPage.qml" line="94"/>
-        <source>准备数据集后，可在这里查看训练进度和导出音色。</source>
-        <translation type="unfinished"></translation>
+        <source>使用系统默认输入的软件可以接收变声</source>
+        <translation>Apps using the system default input can receive your changed voice</translation>
+    </message>
+    <message>
+        <source>通信默认设备已设好，普通录音仍用实体麦克风。</source>
+        <translation>The communications default is set. Regular recording still uses the physical microphone.</translation>
+    </message>
+    <message>
+        <source>部分 Windows 录音用途仍可能收到原声</source>
+        <translation>Some Windows recording roles may still receive your original voice</translation>
+    </message>
+    <message>
+        <source>使用系统默认输入的软件会收到原声</source>
+        <translation>Apps using the system default input will receive your original voice</translation>
     </message>
 </context>
 <context>

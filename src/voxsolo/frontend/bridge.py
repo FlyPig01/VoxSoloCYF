@@ -19,6 +19,7 @@ import uuid
 from PySide6.QtCore import QObject, Property, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFileDialog
+from voxsolo.shared.engine_routes import ENGINE_NAMES, route_name
 from voxsolo.shared.protocol import VERSION
 from voxsolo.shared.release import PRODUCT_VERSION, runtime_identity
 from voxsolo.shared.runtime_env import PYTHON_UTF8_ENV
@@ -32,6 +33,7 @@ from .windows import WorkerJob
 log = logging.getLogger("voxsolo.frontend")
 
 _DEFAULT_VOICE_ID = "ssb0009"
+_CAPTURE_ROLES = ("console", "multimedia", "communications")
 
 
 class UiState(StrEnum):
@@ -70,6 +72,7 @@ class UiStateMachine:
 
 class StudioBridge(QObject):
     changed = Signal()
+    startupReadyChanged = Signal()
     levelsChanged = Signal()
     statsChanged = Signal()
     voicesChanged = Signal()
@@ -86,7 +89,10 @@ class StudioBridge(QObject):
         self._outputs: list[dict] = []
         self._cable: int | None = None
         self._virtual_microphone_name = ""
+        self._default_capture: dict = {}
+        self._default_capture_readable = preview
         self._virtual_microphone_default = False
+        self._virtual_microphone_default_roles: frozenset[str] = frozenset()
         self._virtual_microphone_result = ""
         self._virtual_microphone_action = ""
         self._tray_available = False
@@ -95,6 +101,9 @@ class StudioBridge(QObject):
         self._monitor = self._settings.get("monitor") is True or self._settings.get("mode") == "headphones"
         self._state_machine = UiStateMachine(UiState.IDLE if preview else UiState.LOADING)
         self._message = tr("就绪") if preview else tr("正在连接声音引擎…")
+        self._startup_complete = preview
+        self._startup_error = ""
+        self._startup_message = tr("正在连接声音引擎…")
         self._busy_operation = ""
         self._connected = False
         self._wire_connected = False
@@ -102,7 +111,11 @@ class StudioBridge(QObject):
         self._capabilities = {
             "live_conversion": True, "virtual_microphone_setup": True, "file_conversion": True,
         } if preview else {}
-        self._engines = {"live": "MeanVC 2", "file": "Seed-VC v2"} if preview else {}
+        self._compute_preference = {
+            mode: "cpu" if self._settings.get(f"{mode}_compute") == "cpu" else "gpu"
+            for mode in ENGINE_NAMES
+        }
+        self._gpu_reasons = {mode: "" for mode in ENGINE_NAMES}
         self._file = FileConversion()
         self._file_preview_timer = QTimer(self, singleShot=True)
         self._file_preview_timer.timeout.connect(self._finish_file_preview)
@@ -151,6 +164,13 @@ class StudioBridge(QObject):
                              {"id": 3, "name": "CABLE Input · VB-Audio"}]
             self._input, self._output, self._cable = 0, 2, 3
             self._virtual_microphone_name = "CABLE Output (VB-Audio Virtual Cable)"
+            self._default_capture = {
+                "console": {"endpoint_id": "preview-mic", "name": "AULA-G7"},
+                "multimedia": {"endpoint_id": "preview-mic", "name": "AULA-G7"},
+                "communications": {"endpoint_id": "preview-cable", "name": self._virtual_microphone_name},
+            }
+            self._virtual_microphone_default_roles = frozenset({"communications"})
+            self._virtual_microphone_default = True
 
     def _persist(self) -> None:
         if self.preview or not self._devices_ready:
@@ -158,7 +178,8 @@ class StudioBridge(QObject):
         settings = {**self._settings, "schema": 1, "input": self._input, "output": self._output,
                     "input_name": self._device_name(self._inputs, self._input) or self._settings.get("input_name", ""),
                     "output_name": self._device_name(self._outputs, self._output) or self._settings.get("output_name", ""),
-                    "monitor": self._monitor}
+                    "monitor": self._monitor,
+                    **{f"{mode}_compute": choice for mode, choice in self._compute_preference.items()}}
         for legacy_key in ("mode", "pitch", "block_ms"):
             settings.pop(legacy_key, None)
         if self._voice_id:
@@ -191,9 +212,20 @@ class StudioBridge(QObject):
             }
             voice["live"] = entry.get("live", True) is True
             voice["file"] = entry.get("file", True) is True
+            for device in ("cpu", "gpu"):
+                if device in entry:
+                    voice[device] = entry[device] is True
             voices.setdefault(voice_id, voice)
         self._voices = voices
-        live = {voice_id for voice_id, voice in voices.items() if voice["live"]}
+        self._select_live_voice(selected)
+        if selected and self._voice_usable(voices.get(selected, {}), "file"):
+            self._file.voice_id = selected
+            self._file.reset_result()
+        self.voicesChanged.emit()
+        self.changed.emit()
+
+    def _select_live_voice(self, selected=None):
+        live = [voice_id for voice_id, voice in self._voices.items() if self._voice_usable(voice, "live")]
         saved = self._voice_id or self._settings.get("voice_id")
         if isinstance(selected, str) and selected in live:
             self._voice_id = selected
@@ -202,11 +234,33 @@ class StudioBridge(QObject):
         elif _DEFAULT_VOICE_ID in live:
             self._voice_id = _DEFAULT_VOICE_ID
         else:
-            self._voice_id = next((voice_id for voice_id in voices if voice_id in live), "")
-        if selected and voices.get(selected, {}).get("file"):
-            self._file.voice_id = selected
-            self._file.reset_result()
+            self._voice_id = next(iter(live), "")
+
+    def _compute_device(self, mode):
+        if self._compute_preference[mode] == "gpu" and not self._gpu_reasons[mode]:
+            return "gpu"
+        return "cpu"
+
+    def _voice_usable(self, voice, mode):
+        return voice.get(self._compute_device(mode), voice.get(mode)) is True
+
+    def _compute_notice(self, mode):
+        if self._compute_preference[mode] == "gpu" and self._gpu_reasons[mode]:
+            return tr("已自动切换到 CPU。") + self._gpu_reasons[mode] + "。"
+        return ""
+
+    def _set_compute_device(self, mode, device):
+        if not self.canSelectVoice or device not in ENGINE_NAMES[mode]:
+            return
+        if device == "gpu" and self._gpu_reasons[mode]:
+            self._show_toast(self._gpu_reasons[mode])
+            return
+        self._compute_preference[mode] = device
+        if mode == "live":
+            self._select_live_voice()
+        self._save_timer.start()
         self.voicesChanged.emit()
+        self.changed.emit()
 
     @property
     def _state(self) -> UiState:
@@ -245,6 +299,8 @@ class StudioBridge(QObject):
             return
         self._set_state(UiState.LOADING)
         self._message = tr("正在连接声音引擎…")
+        self._startup_message = tr("正在连接声音引擎…")
+        self._startup_error = ""
         self._devices_ready = False
         self.changed.emit()
         address = rf"\\.\pipe\voxsolo-{uuid.uuid4().hex}"
@@ -370,6 +426,7 @@ class StudioBridge(QObject):
     def _on_connected(self) -> None:
         self._wire_connected = True
         self._message = "正在检查程序版本…"
+        self._startup_message = tr("正在连接声音引擎…")
         self.changed.emit()
         self._command("hello", {"build_id": self._identity["build_id"], "protocol_version": VERSION})
 
@@ -377,6 +434,8 @@ class StudioBridge(QObject):
     def _on_failure(self, message: str) -> None:
         if self._closing:
             return
+        if not self._startup_complete:
+            self._startup_error = user_message(message)
         self._connected = False
         self._wire_connected = False
         self._busy_operation = ""
@@ -498,6 +557,13 @@ class StudioBridge(QObject):
                 self.changed.emit()
             elif event == "file_conversion":
                 self._on_file_conversion_event(data)
+            elif event == "compute_fallback":
+                mode = data.get("mode")
+                if mode in ENGINE_NAMES:
+                    self._gpu_reasons[mode] = user_message(data.get("reason") or "GPU 无法使用")
+                    self._show_toast(self._compute_notice(mode))
+                    self.voicesChanged.emit()
+                    self.changed.emit()
             elif event == "virtual_microphone_test":
                 self._virtual_microphone_result = tr("测试通过，虚拟麦克风已收到测试音。") if data.get("ok") else tr("未收到测试音，请检查虚拟麦克风设备后重试。")
                 self.changed.emit()
@@ -551,10 +617,15 @@ class StudioBridge(QObject):
                 return
             capabilities = result.get("capabilities", {})
             self._capabilities = dict(capabilities) if isinstance(capabilities, dict) else {}
-            engines = result.get("engines", {})
-            self._engines = dict(engines) if isinstance(engines, dict) else {}
+            reason = result.get("gpu_unavailable_reason")
+            self._gpu_reasons = {mode: user_message(reason) if isinstance(reason, str) and reason else ""
+                                 for mode in ENGINE_NAMES}
             self._restore_voices(result)
             self._connected = True
+            self._startup_message = tr("正在检查音频设备…")
+            notice = self._compute_notice("live") or self._compute_notice("file")
+            if notice:
+                self._show_toast(notice)
             self._message = "正在检测音频设备…"
             self.changed.emit()
             self._command("list_devices")
@@ -569,13 +640,26 @@ class StudioBridge(QObject):
             virtual_microphone = result.get("virtual_microphone") or {}
             self._virtual_microphone_name = str(virtual_microphone.get("name", "")) if self._cable is not None else ""
             endpoint = virtual_microphone.get("endpoint_id")
-            self._virtual_microphone_default = bool(endpoint and any(
-                isinstance(device, dict) and device.get("endpoint_id") == endpoint
-                for device in (result.get("default_capture") or {}).values()
-            ))
+            default_capture = result.get("default_capture")
+            self._default_capture = default_capture if isinstance(default_capture, dict) else {}
+            self._default_capture_readable = (
+                not result.get("default_capture_error", False)
+                and all(role in self._default_capture for role in _CAPTURE_ROLES)
+            )
+            self._virtual_microphone_default_roles = frozenset(
+                role for role, device in self._default_capture.items()
+                if endpoint and isinstance(device, dict) and device.get("endpoint_id") == endpoint
+            )
+            self._virtual_microphone_default = bool(self._virtual_microphone_default_roles)
             self._input = SettingsStore.restore_device(self._inputs, input_name)
             self._output = SettingsStore.restore_device(self._outputs, output_name)
             self._devices_ready = True
+            startup_was_complete = self._startup_complete
+            self._startup_complete = True
+            self._startup_error = ""
+            self._startup_message = tr("就绪")
+            if not startup_was_complete:
+                self.startupReadyChanged.emit()
             if any(key in self._settings for key in ("mode", "pitch", "block_ms")):
                 self._save_timer.start()
             log.info("session=%s Devices ready", self._session_id)
@@ -598,6 +682,8 @@ class StudioBridge(QObject):
                     if not self.preview:
                         self._operation_deadline = monotonic() + (185 if phase == "converting" else 150)
             elif phase == "ready":
+                job.result_engine = str(data.get("engine") or self.fileEngine)
+                job.result_voice = str(self._voices.get(data.get("voice_id", job.voice_id), {}).get("name", ""))
                 self._finish_file_conversion()
             elif phase == "cancelled":
                 job.restore_phase("cancelled")
@@ -712,6 +798,15 @@ class StudioBridge(QObject):
     @Property(bool, notify=changed)
     def connected(self) -> bool: return self._connected
 
+    @Property(bool, notify=startupReadyChanged)
+    def startupReady(self) -> bool: return self._startup_complete
+
+    @Property(str, notify=changed)
+    def startupError(self) -> str: return self._startup_error
+
+    @Property(str, notify=changed)
+    def startupMessage(self) -> str: return self._startup_message
+
     @Property(bool, constant=True)
     def previewMode(self) -> bool: return self.preview
 
@@ -735,7 +830,7 @@ class StudioBridge(QObject):
         job = self._file
         eligible = (job.voice_id, self._voice_id)
         fallback = next((voice["id"] for voice in self.fileVoices), "")
-        voice_id = next((key for key in eligible if self._voices.get(key, {}).get("file")), fallback)
+        voice_id = next((key for key in eligible if self._voice_usable(self._voices.get(key, {}), "file")), fallback)
         voice = self._voices.get(voice_id, {})
         can_choose = bool(self._capabilities.get("file_conversion") and self.canSelectVoice)
         has_file = job.source is not None
@@ -748,6 +843,7 @@ class StudioBridge(QObject):
             "phase": job.phase, "progress": job.progress, "playing": job.playing,
             "error": job.error, "savedName": job.saved_name, "stopping": job.stopping,
             "busy": bool(job.operation), "operation": job.operation, "hasResult": job.has_result,
+            "resultEngine": job.result_engine, "resultVoice": job.result_voice,
             "canChoose": can_choose,
             "canConvert": can_convert,
             "canPlayOriginal": can_play and has_file,
@@ -766,7 +862,7 @@ class StudioBridge(QObject):
     @Property(bool, notify=changed)
     def canStart(self):
         return (self.liveAvailable and self.canSelectVoice and self._devices_ready
-                and not self.needsDevices and bool(self._voice_id))
+                and not self.needsDevices and self._voice_usable(self._voices.get(self._voice_id, {}), "live"))
 
     @Property(bool, notify=changed)
     def liveAvailable(self) -> bool:
@@ -774,13 +870,29 @@ class StudioBridge(QObject):
 
     @Property(str, notify=changed)
     def liveEngine(self) -> str:
-        name = self._engines.get("live")
-        return name if self.liveAvailable and isinstance(name, str) else ""
+        return route_name("live", self.liveCompute) if self.liveAvailable else ""
 
     @Property(str, notify=changed)
     def fileEngine(self) -> str:
-        name = self._engines.get("file")
-        return name if self._capabilities.get("file_conversion") and isinstance(name, str) else ""
+        return route_name("file", self.fileCompute) if self._capabilities.get("file_conversion") else ""
+
+    @Property(str, notify=changed)
+    def liveCompute(self) -> str: return self._compute_device("live")
+
+    @Property(str, notify=changed)
+    def fileCompute(self) -> str: return self._compute_device("file")
+
+    @Property(str, notify=changed)
+    def liveComputeNotice(self) -> str: return self._compute_notice("live")
+
+    @Property(str, notify=changed)
+    def fileComputeNotice(self) -> str: return self._compute_notice("file")
+
+    @Slot(str)
+    def setLiveCompute(self, device: str) -> None: self._set_compute_device("live", device)
+
+    @Slot(str)
+    def setFileCompute(self, device: str) -> None: self._set_compute_device("file", device)
 
     @Property(bool, notify=changed)
     def canUseConverted(self) -> bool:
@@ -804,17 +916,82 @@ class StudioBridge(QObject):
             return tr("请选择监听耳机")
         return tr("已检测到虚拟麦克风")
 
-    @Property(str, notify=changed)
-    def routingHint(self) -> str:
-        if not self._devices_ready:
-            return ""
-        if self._cable is None:
-            return tr("安装 VB-Audio 提供的 VB-CABLE 并刷新设备。已安装时，请在 Windows 中确认播放端和录制端均已启用。")
-        return tr("在需要变声的软件里选一次这个录音设备。也可以在 Windows 的应用音量混合器里为支持的应用单独指定输入。")
-
     @Property(bool, notify=changed)
     def virtualMicrophoneIsDefault(self) -> bool:
         return self._virtual_microphone_default
+
+    @Property(bool, notify=changed)
+    def externalInputReady(self) -> bool:
+        return {"console", "multimedia", "communications"} <= self._virtual_microphone_default_roles
+
+    def _default_capture_name(self, role: str) -> str:
+        if not self._default_capture_readable:
+            return tr("暂时无法读取")
+        endpoint = self._default_capture.get(role)
+        if not isinstance(endpoint, dict):
+            return tr("未设置")
+        return str(endpoint.get("name") or tr("未命名设备"))
+
+    @Property(bool, notify=changed)
+    def defaultCaptureReadable(self) -> bool:
+        return self._default_capture_readable
+
+    @Property(str, notify=changed)
+    def defaultCaptureConsoleName(self) -> str:
+        return self._default_capture_name("console")
+
+    @Property(str, notify=changed)
+    def defaultCaptureMultimediaName(self) -> str:
+        return self._default_capture_name("multimedia")
+
+    @Property(str, notify=changed)
+    def defaultCaptureCommunicationsName(self) -> str:
+        return self._default_capture_name("communications")
+
+    @Property(bool, notify=changed)
+    def defaultCaptureOrdinaryRolesDiffer(self) -> bool:
+        if not self._default_capture_readable:
+            return False
+        console = self._default_capture.get("console")
+        multimedia = self._default_capture.get("multimedia")
+        if console is None or multimedia is None:
+            return console is not multimedia
+        console_id = console.get("endpoint_id")
+        multimedia_id = multimedia.get("endpoint_id")
+        if console_id is not None and multimedia_id is not None:
+            return console_id != multimedia_id
+        return console.get("name") != multimedia.get("name")
+
+    @Property(str, notify=changed)
+    def externalInputStatus(self) -> str:
+        if not self._devices_ready:
+            return tr("正在检查 Windows 麦克风…")
+        if self._cable is None:
+            return tr("未检测到可用的虚拟麦克风")
+        if not self._default_capture_readable:
+            return tr("暂时无法确认 Windows 默认麦克风")
+        if self.externalInputReady:
+            return tr("Windows 普通录音和通话的默认麦克风均为虚拟麦克风")
+        if self._virtual_microphone_default_roles:
+            return tr("Windows 只有部分默认麦克风用途指向虚拟麦克风")
+        return tr("Windows 默认麦克风尚未指向虚拟麦克风")
+
+    @Property(str, notify=changed)
+    def virtualMicrophoneSetupHint(self) -> str:
+        if (not self._devices_ready or self._cable is None or not self._default_capture_readable
+                or self.externalInputReady):
+            return ""
+        voice_device = self._virtual_microphone_name or tr("虚拟麦克风")
+        roles = self._virtual_microphone_default_roles
+        if roles == {"communications"}:
+            hint = tr("通话默认已设好。普通录音还未设好，右键 %1，选「设置为默认设备」。")
+        elif roles == {"console", "multimedia"}:
+            hint = tr("普通录音默认已设好。通话还未设好，右键 %1，选「设置为默认通信设备」。")
+        elif not roles:
+            hint = tr("普通录音和通话默认都未设好。右键 %1，分别设为默认设备和默认通信设备。")
+        else:
+            hint = tr("上方仍显示其他设备的项目，需要改为 %1。")
+        return hint.replace("%1", voice_device)
 
     @Property(bool, notify=changed)
     def canConfigureVirtualMicrophone(self) -> bool:
@@ -827,11 +1004,12 @@ class StudioBridge(QObject):
         return self._virtual_microphone_result
 
     @Property("QVariantList", notify=voicesChanged)
-    def voices(self) -> list[dict]: return list(self._voices.values())
+    def voices(self) -> list[dict]:
+        return [{**voice, "live": self._voice_usable(voice, "live")} for voice in self._voices.values()]
 
     @Property("QVariantList", notify=voicesChanged)
     def fileVoices(self) -> list[dict]:
-        return [voice for voice in self._voices.values() if voice["file"]]
+        return [voice for voice in self._voices.values() if self._voice_usable(voice, "file")]
 
     @Property(str, notify=changed)
     def voiceId(self) -> str: return self._voice_id
@@ -890,7 +1068,7 @@ class StudioBridge(QObject):
 
     @Slot(str)
     def setVoice(self, voice_id: str) -> None:
-        if (self.canSelectVoice and self._voices.get(voice_id, {}).get("live")
+        if (self.canSelectVoice and self._voice_usable(self._voices.get(voice_id, {}), "live")
                 and voice_id != self._voice_id):
             self._voice_id = voice_id
             self._save_timer.start()
@@ -908,7 +1086,7 @@ class StudioBridge(QObject):
 
     @Slot(str)
     def setFileConversionVoice(self, voice_id: str) -> None:
-        if (self.fileConversion["canChoose"] and self._voices.get(voice_id, {}).get("file")
+        if (self.fileConversion["canChoose"] and self._voice_usable(self._voices.get(voice_id, {}), "file")
                 and voice_id != self.fileConversion["voiceId"]):
             self._file.voice_id = voice_id
             self._file.reset_result()
@@ -916,9 +1094,9 @@ class StudioBridge(QObject):
 
     @Slot(str)
     def startFileConversion(self, voice_id: str) -> None:
-        if not self.fileConversion["canConvert"] or not self._voices.get(voice_id, {}).get("file"):
+        if not self.fileConversion["canConvert"] or not self._voice_usable(self._voices.get(voice_id, {}), "file"):
             return
-        args = {"path": str(self._file.source), "voice_id": voice_id}
+        args = {"path": str(self._file.source), "voice_id": voice_id, "compute_device": self.fileCompute}
         if not self.preview and not self._command("convert_file", args):
             return
         if voice_id != self.fileConversion["voiceId"]:
@@ -1033,12 +1211,9 @@ class StudioBridge(QObject):
             self._show_toast(tr("请打开 Windows 的「设置 → 系统 → 声音 → 更多声音设置 → 录制」。"))
 
     @Slot()
-    def refreshDevices(self) -> None: self._command("list_devices")
-
-    @Slot()
-    def openWindowsVolumeMixer(self) -> None:
-        if not QDesktopServices.openUrl(QUrl("ms-settings:apps-volume")):
-            self.openWindowsSoundSettings()
+    def refreshDevices(self) -> None:
+        if self._connected and self._state in ("idle", "error") and not self._file.operation:
+            self._command("list_devices")
 
     @Slot()
     def copyVirtualMicrophoneName(self) -> None:
@@ -1084,7 +1259,7 @@ class StudioBridge(QObject):
             return
         arguments = {"input": self._input, "output": self._cable,
                      "monitor": self._output if self._monitor else None,
-                     "mode": "cable", "voice_id": self._voice_id}
+                     "mode": "cable", "voice_id": self._voice_id, "compute_device": self.liveCompute}
         if not self.preview and not self._command("start", arguments):
             return
         self._state = "preparing"

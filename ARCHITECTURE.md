@@ -12,18 +12,19 @@ VoxSoloCYF 由 PySide6/Qt Quick 前端和独立 Python worker 组成。前端展
 | `src/voxsolo/backend/main.py` | worker 入口、命令分派、任务生命周期、模型按需加载。 |
 | `src/voxsolo/backend/audio/`、`session/` | WASAPI 音频设备、缓冲、实时会话、文件解码和导出。 |
 | `src/voxsolo/backend/engines/seed_vc.py` | Seed-VC v2 文件转换，用引擎自己的模型和参考录音合成波形。 |
-| `src/voxsolo/backend/engines/meanvc2.py` | MeanVC 2 流式推理与重采样，用已提取的音色特征处理设备音频。 |
+| `src/voxsolo/backend/engines/seed_vc_tiny.py` | Seed-VC v1 Tiny GPU 实时推理、音色参考和跨块对齐。 |
+| `src/voxsolo/backend/engines/meanvc2.py`、`meanvc2_file.py` | MeanVC 2 CPU 实时与离线推理，复用已提取的音色特征。 |
 | `src/voxsolo/backend/reference_voices.py` | 参考录音、音色特征与元数据的读取和导入。 |
 | `src/voxsolo/shared/` | IPC 协议、运行环境、构建身份与错误消息。 |
 | `packaging/`、`locks/` | 两个 EXE 的构建、模型和依赖记录、发布校验。 |
 
 ## 音频路径
 
-- **实时麦克风。** WASAPI 以 48 kHz 单声道采集 → 输入缓冲 → MeanVC 2 流式推理 → 变声写入 `CABLE Input`，开启监听时也送往耳机。VRChat 等应用从 `CABLE Output` 收音。停止、取消或出错时结束会话并关闭音频流。
-- **文件变声。** Worker 解码原声 → Seed-VC v2 转换 → 返回状态和进度。原声和合成波形可在内存中试听。导出时按所选格式编码，通过同目录临时文件完成写入。
-- **任务切换。** 文件变声和实时音频会话由同一 worker 串行调度，切换时按需释放另一个引擎。前端通过握手读取各模式是否可用，并检查相同的协议版本与构建 ID。控制管道传输状态、电平、性能数据及操作消息。
+- **实时麦克风。** WASAPI 以 48 kHz 单声道采集 → 输入缓冲 → Seed-VC v1 Tiny GPU 或 MeanVC 2 CPU → 变声写入 `CABLE Input`，开启监听时也送往耳机。VRChat 等应用从 `CABLE Output` 收音。会话退出时静音、关闭音频流。
+- **文件变声。** Worker 解码原声，由 Seed-VC v2 GPU 或 MeanVC 2 CPU 转换并返回状态与进度。原声和合成波形可在内存中试听。导出按所选格式编码，通过同目录临时文件完成写入。
+- **任务切换。** 两页各自默认 GPU 并保存设备偏好。CUDA 不可用时选择 CPU 并提示。文件和实时会话由同一 worker 串行调度，切换任务时按需释放模型。控制管道传输状态、电平、性能数据及操作消息。
 
-目标音色按 ID 管理。`reference.wav` 为 Seed-VC v2 提供参考。`speaker.npy` 存放 MeanVC 2 音色特征。每个目录的 `voice.json` 记录名称和来源。界面按目录提供的资料启用相应模式。
+目标音色按 ID 管理。`reference.wav` 为两档 Seed-VC 提供参考。`speaker.npy` 存放 MeanVC 2 音色特征。每个目录的 `voice.json` 记录名称和来源。界面按目录提供的资料启用相应模式。
 
 ## 交付目录与数据
 
@@ -31,9 +32,9 @@ VoxSoloCYF 由 PySide6/Qt Quick 前端和独立 Python worker 组成。前端展
 | --- | --- |
 | `VoxSoloCYF.exe`、`ui/`、`ui-runtime/` | 启动界面、外置 QML 和 Qt 运行库。 |
 | `worker/VoxSoloWorker.exe`、`worker/runtime/` | 声音处理进程与一套 PyTorch/CUDA 运行库。 |
-| `models/base/seed-vc-v2/`、`models/base/meanvc2/` | 两套引擎的固定权重。 |
+| `models/base/seed-vc-v1-tiny/`、`models/base/seed-vc-v2/`、`models/base/meanvc2/` | 三套引擎的固定权重。 |
 | `models/voices/`、`data/voices/` | 内置音色和用户导入音色。 |
-| `data/settings.json` | 麦克风、耳机、监听与所选音色。 |
+| `data/settings.json` | 麦克风、耳机、监听、所选音色及两页的计算设备偏好。 |
 | `data/logs/`、`data/cache/`、`data/reports/` | 日志、运行缓存和诊断。 |
 | `manifest.json`、`licenses/` | 构建身份、文件清单与第三方许可。 |
 

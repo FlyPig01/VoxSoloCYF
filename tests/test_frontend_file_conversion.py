@@ -51,7 +51,7 @@ class FileConversionBridgeTests(unittest.TestCase):
         self.assertFalse(self.bridge.fileConversion["canPlayOriginal"])
         self.bridge.startFileConversion("ssb0009")
         self.bridge._command.assert_called_once_with("convert_file", {
-            "path": str(self.source), "voice_id": "ssb0009",
+            "path": str(self.source), "voice_id": "ssb0009", "compute_device": "gpu",
         })
         self.status("preparing", "convert_file")
         self.event("convert_file", "loading", progress=0.75)
@@ -63,6 +63,17 @@ class FileConversionBridgeTests(unittest.TestCase):
         self.status("idle")
         self.assertEqual(self.bridge.fileConversion["phase"], "ready")
         self.assertTrue(self.bridge.fileConversion["canExport"])
+
+    def test_switching_file_device_keeps_the_previous_results_actual_engine(self):
+        self.convert()
+        self.assertEqual(self.bridge.fileConversion["resultEngine"], "GPU · Seed-VC v2")
+        self.bridge.setFileCompute("cpu")
+        self.assertEqual(self.bridge.fileEngine, "CPU · MeanVC 2")
+        self.assertEqual(self.bridge.liveCompute, "gpu")
+        self.assertEqual(self.bridge.fileConversion["resultEngine"], "GPU · Seed-VC v2")
+        self.bridge._persist()
+        self.assertEqual(self.bridge._settings_store.read()["file_compute"], "cpu")
+        self.assertEqual(self.bridge._settings_store.read()["live_compute"], "gpu")
 
     def test_cancellation_latches_until_worker_finishes(self):
         self.bridge.startFileConversion("ssb0009")

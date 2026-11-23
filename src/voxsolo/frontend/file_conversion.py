@@ -19,6 +19,8 @@ class FileConversion:
     saved_name: str = ""
     stopping: bool = False
     has_result: bool = False
+    result_engine: str = ""
+    result_voice: str = ""
 
     def reset_result(self) -> None:
         self.phase = "selected" if self.source else "empty"
@@ -26,6 +28,7 @@ class FileConversion:
         self.error = ""
         self.saved_name = ""
         self.has_result = False
+        self.result_engine = self.result_voice = ""
 
     def begin(self, operation: str, *, playing: str = "") -> None:
         self.operation = operation

@@ -11,14 +11,13 @@ Item {
     id: page
     objectName: "homePage"
     required property var vm
-    signal navigate(int destination)
+    signal settingsRequested()
 
     readonly property bool running: vm.busyOperation === "start" && vm.state === "running"
     readonly property bool preparing: vm.busyOperation === "start" && vm.state === "preparing"
     readonly property bool needsDevices: vm.liveAvailable && vm.needsDevices
     readonly property bool transitioning: vm.state === "cancelling" || vm.state === "stopping"
     readonly property bool routeLocked: vm.state !== "idle" && vm.state !== "error"
-    readonly property bool hasCable: vm.cableDevice >= 0
 
     function actionName() {
         if (preparing) return qsTr("取消启动");
@@ -44,7 +43,23 @@ Item {
         if (preparing) vm.stopOutput();
         else if (running || vm.canStart) vm.toggleSession();
         else if (vm.state === "error" && !vm.connected) vm.retry();
-        else if (needsDevices) page.navigate(4);
+        else if (needsDevices) page.settingsRequested();
+    }
+
+    Dialog {
+        id: installDriver
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(460, page.width)
+        modal: true
+        title: qsTr("安装虚拟麦克风")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: page.vm.installVirtualMicrophone()
+        contentItem: Label {
+            text: qsTr("将从 VB-Audio 下载驱动，校验签名后启动厂商安装程序。Windows 会请求管理员授权，安装后可能需要重启。")
+            wrapMode: Text.WordWrap
+            color: T.Theme.text
+        }
     }
 
     ColumnLayout {
@@ -60,7 +75,7 @@ Item {
             actionText: !page.vm.connected ? qsTr("重新连接") : qsTr("检查设置")
             onActivated: {
                 if (!page.vm.connected && page.vm.retry !== undefined) page.vm.retry();
-                else page.navigate(4);
+                else page.settingsRequested();
             }
         }
 
@@ -85,10 +100,11 @@ Item {
 
                     Panel {
                         Layout.fillWidth: true
-                        implicitHeight: 278
+                        implicitHeight: heroContent.implicitHeight + 28
                         color: T.Theme.audioPanel
                         border.color: "#28594D"
                         ColumnLayout {
+                            id: heroContent
                             anchors.fill: parent
                             anchors.margins: 14
                             spacing: 2
@@ -138,6 +154,24 @@ Item {
                                 visible: text.length > 0
                                 Layout.alignment: Qt.AlignHCenter
                                 text: page.vm.liveEngine
+                                color: "#C7E6D9"
+                                font.pixelSize: T.Theme.fontCaption
+                            }
+                            SegmentedChoice {
+                                objectName: "liveComputeChoice"
+                                Layout.alignment: Qt.AlignHCenter
+                                optionWidth: 75
+                                options: [{ key: "gpu", label: "GPU" }, { key: "cpu", label: "CPU" }]
+                                selectedKey: page.vm.liveCompute
+                                enabled: page.vm.canSelectVoice
+                                onSelected: function(key) { page.vm.setLiveCompute(key); }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: page.vm.liveComputeNotice
+                                wrapMode: Text.Wrap
+                                horizontalAlignment: Text.AlignHCenter
                                 color: "#C7E6D9"
                                 font.pixelSize: T.Theme.fontCaption
                             }
@@ -259,34 +293,162 @@ Item {
 
                     Panel {
                         Layout.fillWidth: true
-                        implicitHeight: 44
                         visible: page.vm.liveAvailable
+                        implicitHeight: virtualMicrophoneColumn.implicitHeight + 2 * T.Theme.spaceMedium
                         RowLayout {
+                            id: virtualMicrophoneColumn
                             anchors.fill: parent
-                            anchors.leftMargin: T.Theme.spaceMedium
-                            anchors.rightMargin: T.Theme.spaceMedium
+                            anchors.margins: T.Theme.spaceMedium
                             spacing: T.Theme.spaceSmall
-                            Glyph {
-                                name: "microphone"
-                                stroke: T.Theme.accent
-                                Layout.preferredWidth: 17
-                                Layout.preferredHeight: 17
-                            }
-                            Text {
-                                text: page.vm.deviceStatus
-                                textFormat: Text.PlainText
-                                color: T.Theme.secondary
-                                font.pixelSize: T.Theme.fontLabel
-                                elide: Text.ElideMiddle
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                            }
-                            StudioButton {
-                                text: page.hasCable ? qsTr("设备") : qsTr("设置虚拟麦克风")
-                                iconName: "settings"
-                                compact: true
-                                tone: "subtle"
-                                visible: page.needsDevices
-                                onClicked: page.navigate(4)
+                                spacing: T.Theme.spaceSmall
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: T.Theme.spaceSmall
+                                    Glyph {
+                                        name: "microphone"
+                                        stroke: T.Theme.accent
+                                        Layout.preferredWidth: 18
+                                        Layout.preferredHeight: 18
+                                    }
+                                    Text {
+                                        text: qsTr("虚拟麦克风")
+                                        color: T.Theme.text
+                                        font.pixelSize: T.Theme.fontSection
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Rectangle {
+                                        Layout.preferredWidth: 8
+                                        Layout.preferredHeight: 8
+                                        radius: 4
+                                        color: page.vm.externalInputReady ? T.Theme.accent : T.Theme.warning
+                                    }
+                                }
+                                Text {
+                                    objectName: "externalInputStatus"
+                                    Layout.fillWidth: true
+                                    text: page.vm.externalInputStatus
+                                    textFormat: Text.PlainText
+                                    color: T.Theme.secondary
+                                    font.pixelSize: T.Theme.fontBody
+                                    wrapMode: Text.Wrap
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: T.Theme.spaceSmall
+                                    Text {
+                                        text: qsTr("普通录音")
+                                        color: T.Theme.muted
+                                        font.pixelSize: T.Theme.fontCaption
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: page.vm.defaultCaptureMultimediaName
+                                        textFormat: Text.PlainText
+                                        color: T.Theme.secondary
+                                        font.pixelSize: T.Theme.fontCaption
+                                        elide: Text.ElideMiddle
+                                    }
+                                    Text {
+                                        text: qsTr("通话")
+                                        color: T.Theme.muted
+                                        font.pixelSize: T.Theme.fontCaption
+                                    }
+                                    Text {
+                                        Layout.maximumWidth: mainColumn.width * 0.34
+                                        text: page.vm.defaultCaptureCommunicationsName
+                                        textFormat: Text.PlainText
+                                        color: T.Theme.secondary
+                                        font.pixelSize: T.Theme.fontCaption
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: page.vm.defaultCaptureOrdinaryRolesDiffer
+                                    spacing: T.Theme.spaceSmall
+                                    Text {
+                                        text: qsTr("语音命令 / 游戏")
+                                        color: T.Theme.muted
+                                        font.pixelSize: T.Theme.fontCaption
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: page.vm.defaultCaptureConsoleName
+                                        textFormat: Text.PlainText
+                                        color: T.Theme.secondary
+                                        font.pixelSize: T.Theme.fontCaption
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+                                Text {
+                                    visible: page.vm.virtualMicrophoneSetupHint.length > 0
+                                    Layout.fillWidth: true
+                                    text: page.vm.virtualMicrophoneSetupHint
+                                    textFormat: Text.PlainText
+                                    color: T.Theme.warning
+                                    font.pixelSize: T.Theme.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: T.Theme.spaceSmall
+                                    StudioButton {
+                                        objectName: "virtualMicrophoneSetupButton"
+                                        visible: page.vm.cableDevice >= 0
+                                        text: qsTr("设置 Windows 麦克风")
+                                        iconName: "settings"
+                                        compact: true
+                                        onClicked: page.vm.openWindowsSoundSettings()
+                                    }
+                                    StudioButton {
+                                        objectName: "installVirtualMicrophoneButton"
+                                        visible: page.vm.devicesReady && page.vm.cableDevice < 0
+                                                 && page.vm.capabilities.virtual_microphone_setup === true
+                                        text: qsTr("安装虚拟麦克风")
+                                        iconName: "download"
+                                        compact: true
+                                        enabled: page.vm.canConfigureVirtualMicrophone
+                                        onClicked: installDriver.open()
+                                    }
+                                    StudioButton {
+                                        objectName: "testVirtualMicrophoneButton"
+                                        visible: page.vm.cableDevice >= 0
+                                                 && page.vm.capabilities.virtual_microphone_setup === true
+                                        text: qsTr("测试连接")
+                                        iconName: "wave"
+                                        compact: true
+                                        tone: "subtle"
+                                        enabled: page.vm.canConfigureVirtualMicrophone
+                                        onClicked: page.vm.testVirtualMicrophone()
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                }
+                                Text {
+                                    visible: page.vm.virtualMicrophoneResult.length > 0
+                                    Layout.fillWidth: true
+                                    text: page.vm.virtualMicrophoneResult
+                                    textFormat: Text.PlainText
+                                    color: T.Theme.secondary
+                                    font.pixelSize: T.Theme.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("使用系统默认麦克风的应用会跟随上方设置。单独指定过麦克风的应用需改为“系统默认”。")
+                                    color: T.Theme.muted
+                                    font.pixelSize: T.Theme.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("停止变声后，虚拟麦克风不再输出。需要原声时，在 Windows 录制设备中切回实体麦克风。")
+                                    color: T.Theme.muted
+                                    font.pixelSize: T.Theme.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
                             }
                         }
                     }

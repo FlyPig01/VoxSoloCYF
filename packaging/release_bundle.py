@@ -14,7 +14,7 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
-import sys
+from time import sleep
 import uuid
 
 PRODUCT = "VoxSoloCYF"
@@ -168,10 +168,9 @@ def copy_tree(source: Path, destination: Path) -> None:
     shutil.copytree(source, destination, dirs_exist_ok=True)
 
 
-def stage_models(stage: Path, repo: Path, lock_path: Path, mean_model: str) -> None:
+def stage_models(stage: Path, repo: Path, lock_path: Path) -> None:
     lock = read_json(lock_path)
-    models = [entry for entry in lock["models"] if entry.get("mode", mean_model) == mean_model]
-    files = [(entry["destination"], entry) for entry in models]
+    files = [(entry["destination"], entry) for entry in lock["models"]]
     for voice in lock["voices"]:
         files += [(f"voices/{voice['id']}/{name}", entry) for name, entry in voice["files"].items()]
     for destination, entry in files:
@@ -184,10 +183,10 @@ def stage_models(stage: Path, repo: Path, lock_path: Path, mean_model: str) -> N
     for voice in lock["voices"]:
         manifest = {key: value for key, value in voice.items() if key != "files"}
         write_json(stage / "models/voices" / voice["id"] / "voice.json", manifest)
-    sources = {name: {k: v for k, v in entry.items() if k not in ("source", "destination", "mode")}
+    sources = {name: {k: v for k, v in entry.items() if k not in ("source", "destination")}
                for name, entry in files}
     write_json(stage / "licenses/voice-assets.json",
-               {"upstream": lock["upstream"], "mean_model": mean_model, "assets": sources})
+               {"upstream": lock["upstream"], "mean_model": lock["mean_model"], "assets": sources})
     seed_root = repo / ".work/seed-vc-probe/upstream"
     mean_root = repo / ".work/meanvc2-probe" / ("MeanVC2-" + lock["upstream"]["meanvc2"])
     shutil.copy2(seed_root / "LICENSE", stage / "licenses/Seed-VC-LICENSE.txt")
@@ -208,7 +207,9 @@ def inventory(root: Path) -> list[dict]:
 
 
 def sizes(entries: list[dict]) -> dict:
-    total = lambda predicate: sum(item["bytes"] for item in entries if predicate(item["path"]))
+    def total(predicate):
+        return sum(item["bytes"] for item in entries if predicate(item["path"]))
+
     return {
         "frontend_bytes": total(lambda p: p == "VoxSoloCYF.exe" or p.startswith(("ui/", "ui-runtime/"))),
         "worker_bytes": total(lambda p: p.startswith("worker/")),
@@ -236,7 +237,13 @@ def finalize(stage: Path, context: dict) -> dict:
     return manifest
 
 
-def validate(root: Path, *, allow_voice_edits: bool = False) -> dict:
+def _runtime_cache(relative: str) -> bool:
+    path = PurePosixPath(relative)
+    return (relative.startswith("worker/runtime/") and
+            ("__pycache__" in path.parts or path.suffix.casefold() in (".pyc", ".pyo", ".nbc", ".nbi")))
+
+
+def validate(root: Path, *, allow_voice_edits: bool = False, allow_runtime_caches: bool = False) -> dict:
     root = root.resolve()
     manifest = read_json(root / "manifest.json")
     if manifest.get("application") != PRODUCT or manifest.get("schema_version") != 1 or not manifest.get("build_id"):
@@ -249,6 +256,8 @@ def validate(root: Path, *, allow_voice_edits: bool = False) -> dict:
         if case_key in recorded:
             raise ValueError(f"Duplicate manifest path: {item['path']}")
         recorded.add(case_key)
+        if allow_runtime_caches and _runtime_cache(item["path"]):
+            continue
         if item.get("scope") == "user_model" or (allow_voice_edits and item["path"].startswith("models/voices/")):
             continue  # A user may edit an installed voice after publication.
         if not path.is_file() or path.stat().st_size != item["bytes"] or digest(path) != item["sha256"]:
@@ -270,6 +279,8 @@ def validate(root: Path, *, allow_voice_edits: bool = False) -> dict:
     for path in files_in(root):
         relative = path.relative_to(root).as_posix()
         if relative == "manifest.json" or relative.startswith("data/"):
+            continue
+        if allow_runtime_caches and _runtime_cache(relative):
             continue
         if (legacy or allow_voice_edits) and relative.startswith("models/voices/"):
             continue
@@ -344,8 +355,11 @@ def record_preserved(root: Path, voices: list[str]) -> None:
 
 def startup_probe(root: Path) -> None:
     command = [str(root / "VoxSoloCYF.exe"), "--root", str(root), "--release-check"]
+    environment = dict(os.environ)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    environment["NUMBA_CACHE_DIR"] = str(root / "data/cache/worker/numba")
     try:
-        result = subprocess.run(command, cwd=root.parent, capture_output=True, timeout=70,
+        result = subprocess.run(command, cwd=root.parent, env=environment, capture_output=True, timeout=70,
                                 startupinfo=_hidden_startup_info())
     except subprocess.TimeoutExpired as error:
         report = dict(utc=utc(), kind="ui_and_worker_handshake", returncode=None,
@@ -397,7 +411,10 @@ def publish(candidate: Path, target: Path, *, probe=startup_probe) -> dict:
     manifest = validate(candidate)
     assert_stopped(target)
     if target.exists():
-        validate(target, allow_voice_edits=True)
+        installed_manifest = read_json(target / "manifest.json")
+        if (installed_manifest.get("application") != PRODUCT or installed_manifest.get("schema_version") != 1
+                or not installed_manifest.get("build_id")):
+            raise ValueError("Installed VoxSoloCYF manifest is not recognized")
         preserved = preserve_user_files(target, candidate)
         record_preserved(candidate, preserved)
         validate(candidate)
@@ -406,7 +423,23 @@ def publish(candidate: Path, target: Path, *, probe=startup_probe) -> dict:
             shutil.rmtree(old_release)
     (target.parent / ".voxsolo-release-state.json").unlink(missing_ok=True)
     if target.exists():
-        shutil.rmtree(target)
+        def remove_entry(function, name, error):
+            if not isinstance(error, PermissionError):
+                raise error
+            try:
+                os.chmod(name, 0o700)
+            except OSError:
+                pass
+            for attempt in range(5):
+                try:
+                    function(name)
+                    return
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    sleep(0.5)
+
+        shutil.rmtree(target, onexc=remove_entry)
     os.replace(candidate, target)
     probe(target)
     return dict(target=str(target), build_id=manifest["build_id"], status="verified", utc=utc())
@@ -467,7 +500,6 @@ def main() -> None:
     parser.add_argument("--root", type=Path)
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--asset-lock", type=Path)
-    parser.add_argument("--mean-model", choices=("40ms", "120ms"), default="40ms")
     parser.add_argument("--product-version", default="0.1.0")
     parser.add_argument("--scan-defender", action="store_true")
     args = parser.parse_args()
@@ -477,7 +509,7 @@ def main() -> None:
     if args.action == "prepare":
         value = prepare(repo, args.product_version, build_root, repo / "dist")
     elif args.action == "stage-models":
-        stage_models(args.candidate.resolve(), repo, args.asset_lock or repo / "locks/voice-models.json", args.mean_model)
+        stage_models(args.candidate.resolve(), repo, args.asset_lock or repo / "locks/voice-models.json")
         value = {"models_staged": str(args.candidate)}
     elif args.action == "finalize":
         value = finalize(args.candidate.resolve(), read_json(build_root / "current-build.json"))

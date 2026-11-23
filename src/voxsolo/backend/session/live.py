@@ -71,7 +71,8 @@ class LiveSession:
             self.engine.limit_pitch_drift()
 
     def _mute_and_drain(self):
-        self.cancelled.set()
+        for _, sink in self.outputs:
+            sink.muted = True
         # Keep emitting zeros briefly so the virtual endpoint clears its queued audio.
         if any(stream.active and sink.first_output.is_set() for stream, sink in self.outputs):
             sleep(OUTPUT_DRAIN_SECONDS)
@@ -90,6 +91,7 @@ class LiveSession:
                             self.frames, self.cancelled,
                             prime_frames=RATE * self.engine.output_prime_ms // 1000,
                             capacity_frames=RATE * self.engine.output_capacity_ms // 1000,
+                            hold_ms=getattr(self.engine, "output_hold_ms", 0),
                         )
                     else:
                         sink = OutputBuffer(self.frames, self.cancelled)
@@ -125,7 +127,7 @@ class LiveSession:
                         self.blocks += 1
                         if len(result):
                             for _, sink in self.outputs:
-                                sink.buffer.write(result)
+                                sink.write(result)
                         input_level = float(np.max(np.abs(block)))
                         output_level = float(np.max(np.abs(result))) if len(result) else 0.0
                         self.emit("levels", {"input": input_level, "output": output_level})
@@ -146,7 +148,7 @@ class LiveSession:
 
 
 class OutputBuffer:
-    def __init__(self, block_frames, cancelled, *, prime_frames=None, capacity_frames=None):
+    def __init__(self, block_frames, cancelled, *, prime_frames=None, capacity_frames=None, hold_ms=0):
         self.buffer = PcmBuffer(capacity_frames if capacity_frames is not None else 3 * block_frames)
         self.cancelled = cancelled
         self.prime_frames = prime_frames if prime_frames is not None else block_frames + RATE // 20
@@ -154,13 +156,25 @@ class OutputBuffer:
         self.underrun = 0
         self.underflow = 0
         self.first_output = Event()
+        self.muted = False
+        self.hold_seconds = hold_ms / 1000 if type(hold_ms) in (int, float) else 0
+        self.first_write = None
+
+    def write(self, samples):
+        if self.first_write is None:
+            self.first_write = perf_counter()
+        self.buffer.write(samples)
 
     def fill(self, target, underflow):
         target.fill(0)
-        if self.cancelled.is_set():
+        if self.muted or self.cancelled.is_set():
             return
         # Leave one small reserve for host scheduling jitter and independent clocks.
         if not self.ready and self.buffer.available < self.prime_frames:
+            return
+        if self.hold_seconds and not self.first_output.is_set() and (
+            self.first_write is None or perf_counter() - self.first_write < self.hold_seconds
+        ):
             return
         self.ready = True
         self.underflow += int(underflow)

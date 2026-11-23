@@ -17,9 +17,6 @@
     "ui/pages/SettingsPage.qml": {
       "Quick.layout-positioning": 10
     },
-    "ui/pages/TrainingPage.qml": {
-      "Quick.layout-positioning": 6
-    },
     "ui/pages/VoicesPage.qml": {
       "Quick.layout-positioning": 4
     }

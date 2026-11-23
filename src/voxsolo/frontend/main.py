@@ -47,10 +47,9 @@ def main() -> int:
             break
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
-    from PySide6.QtCore import QTimer, QUrl
+    from PySide6.QtCore import Qt, QTimer, QUrl
     from PySide6.QtGui import QFont, QFontDatabase, QIcon
     from PySide6.QtQml import QQmlApplicationEngine
-    from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
     from voxsolo.frontend.bridge import StudioBridge
     from voxsolo.frontend.strings import tr
@@ -98,6 +97,9 @@ def main() -> int:
     bridge = StudioBridge(root, preview=args.preview_ui or args.smoke_ui)
     bridge.inherited_temp = inherited_temp
     application.aboutToQuit.connect(bridge.shutdown)
+    application.applicationStateChanged.connect(
+        lambda state: bridge.refreshDevices() if state == Qt.ApplicationState.ApplicationActive else None
+    )
     if instance is not None:
         application.aboutToQuit.connect(instance.close)
     engine = QQmlApplicationEngine()
@@ -133,6 +135,8 @@ def main() -> int:
         tray_menu.addSeparator()
         converted = tray_menu.addAction(tr("开始变声"), bridge.useConverted)
         stop = tray_menu.addAction(tr("停止输出"), bridge.stopOutput)
+        converted.setEnabled(False)
+        stop.setEnabled(False)
         tray_menu.addSeparator()
         tray_menu.addAction(tr("退出"), exit_application)
         tray.setContextMenu(tray_menu)
@@ -141,8 +145,8 @@ def main() -> int:
             status = bridge.routeStatus
             tray.setToolTip(f"VoxSoloCYF · {status}")
             route.setText(status)
-            converted.setEnabled(bridge.canUseConverted)
-            stop.setEnabled(bridge.canStop)
+            converted.setEnabled(bridge.startupReady and bridge.canUseConverted)
+            stop.setEnabled(bridge.startupReady and bridge.canStop)
 
         bridge.changed.connect(update_tray)
         bridge.trayRequested.connect(window.hide)

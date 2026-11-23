@@ -14,25 +14,9 @@ Item {
         return value === undefined || value === null ? "—" : Number(value).toFixed(digits || 0);
     }
 
-    Dialog {
-        id: installDriver
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(460, page.width)
-        modal: true
-        title: qsTr("安装虚拟麦克风")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        onAccepted: page.vm.installVirtualMicrophone()
-        contentItem: Label {
-            text: qsTr("将从 VB-Audio 下载驱动，校验签名后启动厂商安装程序。Windows 会请求管理员授权，安装后可能需要重启。")
-            wrapMode: Text.WordWrap
-            color: T.Theme.text
-        }
-    }
-
     ColumnLayout {
         anchors.fill: parent; spacing: 22
-        PageHeader { Layout.fillWidth: true; title: qsTr("设置"); subtitle: qsTr("设备、声音与软件偏好。") }
+        PageHeader { Layout.fillWidth: true; title: qsTr("设置") }
         ScrollView {
             id: scroll
             Layout.fillWidth: true; Layout.fillHeight: true
@@ -55,116 +39,35 @@ Item {
                         }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 18
-                            ColumnLayout { Layout.fillWidth: true; spacing: 9; SectionLabel { text: qsTr("麦克风") } DeviceSelect { Layout.fillWidth: true; devices: page.vm.inputs; selectedId: page.vm.inputDevice; enabled: page.adjustable; placeholder: qsTr("请选择麦克风"); onDeviceSelected: function(id) { page.vm.setInput(id); } } }
-                            ColumnLayout { Layout.fillWidth: true; spacing: 9; SectionLabel { text: qsTr("耳机输出") } DeviceSelect { Layout.fillWidth: true; devices: page.vm.outputs; selectedId: page.vm.outputDevice; enabled: page.adjustable; placeholder: qsTr("请选择耳机"); onDeviceSelected: function(id) { page.vm.setOutput(id); } } }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 9
+                                SectionLabel { text: qsTr("实体麦克风") }
+                                DeviceSelect {
+                                    Layout.fillWidth: true
+                                    devices: page.vm.inputs
+                                    selectedId: page.vm.inputDevice
+                                    enabled: page.adjustable
+                                    placeholder: qsTr("请选择麦克风")
+                                    onDeviceSelected: function(id) { page.vm.setInput(id); }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 9
+                                SectionLabel { text: qsTr("监听耳机") }
+                                DeviceSelect {
+                                    Layout.fillWidth: true
+                                    devices: page.vm.outputs
+                                    selectedId: page.vm.outputDevice
+                                    enabled: page.adjustable
+                                    placeholder: qsTr("请选择耳机")
+                                    onDeviceSelected: function(id) { page.vm.setOutput(id); }
+                                }
+                            }
                         }
                         Text {
                             visible: !page.adjustable
                             text: qsTr("停止输出后可切换麦克风或耳机。")
                             color: T.Theme.muted; font.pixelSize: T.Theme.fontCaption; Layout.fillWidth: true; wrapMode: Text.Wrap
-                        }
-                    }
-                }
-                Panel {
-                    Layout.fillWidth: true
-                    implicitHeight: virtualColumn.implicitHeight + 46
-
-                    ColumnLayout {
-                        id: virtualColumn
-                        anchors.fill: parent
-                        anchors.margins: 23
-                        spacing: 12
-
-                        SectionLabel { text: qsTr("设置虚拟麦克风") }
-                        RowLayout {
-                            visible: page.vm.virtualMicrophoneName.length > 0
-                            Layout.fillWidth: true
-                            Text {
-                                text: page.vm.virtualMicrophoneName
-                                textFormat: Text.PlainText
-                                color: T.Theme.text
-                                font.pixelSize: T.Theme.fontBody
-                                font.weight: Font.DemiBold
-                                elide: Text.ElideMiddle
-                                Layout.fillWidth: true
-                            }
-                            StudioButton {
-                                text: qsTr("复制设备名")
-                                compact: true
-                                tone: "subtle"
-                                onClicked: page.vm.copyVirtualMicrophoneName()
-                            }
-                        }
-                        Text {
-                            text: page.vm.routingHint
-                            visible: text.length > 0
-                            color: T.Theme.secondary
-                            font.pixelSize: T.Theme.fontCaption
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                        }
-                        StatusNotice {
-                            Layout.fillWidth: true
-                            tone: "warning"
-                            text: page.vm.virtualMicrophoneIsDefault
-                                  ? qsTr("虚拟麦克风是 Windows 的默认输入之一。退出后，跟随系统默认的应用可能收不到声音。") : ""
-                            actionText: qsTr("打开录制设备")
-                            onActivated: page.vm.openWindowsSoundSettings()
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            StudioButton {
-                                objectName: "testVirtualMicrophoneButton"
-                                text: qsTr("测试虚拟麦克风")
-                                iconName: "wave"
-                                compact: true
-                                visible: page.vm.cableDevice >= 0 && page.vm.capabilities.virtual_microphone_setup === true
-                                enabled: page.vm.canConfigureVirtualMicrophone
-                                onClicked: page.vm.testVirtualMicrophone()
-                            }
-                            StudioButton {
-                                objectName: "installVirtualMicrophoneButton"
-                                text: qsTr("安装虚拟麦克风")
-                                iconName: "download"
-                                compact: true
-                                visible: page.vm.devicesReady && page.vm.cableDevice < 0 && page.vm.capabilities.virtual_microphone_setup === true
-                                enabled: page.vm.canConfigureVirtualMicrophone
-                                onClicked: installDriver.open()
-                            }
-                            StudioButton {
-                                text: qsTr("应用音量混合器")
-                                iconName: "settings"
-                                compact: true
-                                tone: "subtle"
-                                visible: page.vm.cableDevice >= 0
-                                onClicked: page.vm.openWindowsVolumeMixer()
-                            }
-                            StudioButton {
-                                text: qsTr("打开录制设备")
-                                iconName: "settings"
-                                compact: true
-                                tone: "subtle"
-                                visible: page.vm.devicesReady && page.vm.cableDevice < 0
-                                onClicked: page.vm.openWindowsSoundSettings()
-                            }
-                            Item { Layout.fillWidth: true }
-                        }
-                        Text {
-                            visible: page.vm.cableDevice >= 0 && page.vm.capabilities.virtual_microphone_setup === true
-                            text: qsTr("正在使用这个虚拟麦克风的应用会收到测试音。")
-                            color: T.Theme.secondary
-                            font.pixelSize: T.Theme.fontCaption
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                        }
-                        Text {
-                            visible: text.length > 0
-                            text: page.vm.virtualMicrophoneResult
-                            textFormat: Text.PlainText
-                            color: T.Theme.text
-                            font.pixelSize: T.Theme.fontBody
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
                         }
                     }
                 }

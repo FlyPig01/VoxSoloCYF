@@ -4,7 +4,6 @@ from contextlib import contextmanager
 import ctypes
 import logging
 
-import numpy as np
 import sounddevice as sd
 
 from .windows_endpoints import (com_apartment, default_capture_endpoints, endpoint_active,
@@ -63,14 +62,16 @@ class WasapiAudio:
         # endpoint remains excluded even when its friendly name was edited.
         virtual_microphone = cable_inputs[0] if len(cable_inputs) == 1 else None
         cable = cable_outputs[0]["id"] if virtual_microphone and len(cable_outputs) == 1 else None
+        default_capture_error = False
         try:
             defaults = default_capture_endpoints()
         except OSError:
             log.warning("Could not query Windows default recording roles", exc_info=True)
             defaults = {}
+            default_capture_error = True
         return {"inputs": inputs, "outputs": outputs + cable_outputs,
                 "cable": cable, "virtual_microphone": virtual_microphone,
-                "default_capture": defaults}
+                "default_capture": defaults, "default_capture_error": default_capture_error}
 
     def test_virtual_microphone(self, cancelled):
         from .loopback import test_cable

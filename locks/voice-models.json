@@ -3,7 +3,43 @@
     "seed_vc": "51383efd921027683c89e5348211d93ff12ac2a8",
     "meanvc2": "13acf84c1bf135ea5edad9c245b345289b06b33e"
   },
+  "mean_model": "120ms",
   "models": [
+    {
+      "source": ".work/seed-vc-v1-tiny/DiT_uvit_tat_xlsr_ema.pth",
+      "destination": "base/seed-vc-v1-tiny/DiT_uvit_tat_xlsr_ema.pth",
+      "sha256": "c853ea578b409f625f961bcb15d5cff1f8ef9a75f3209ec21d9b7c73ab422e88",
+      "repository": "Plachta/Seed-VC",
+      "revision": "609dd03a0312184629d90659f56d72b3132fb696"
+    },
+    {
+      "source": ".work/seed-vc-v1-tiny/hift.pt",
+      "destination": "base/seed-vc-v1-tiny/hift.pt",
+      "sha256": "91e679b6ca1eff71187ffb4f3ab0444935594cdcc20a9bd12afad111ef8d6012",
+      "repository": "FunAudioLLM/CosyVoice-300M",
+      "revision": "e69b914e8c421dc736ba5fae1d9be55c4ec9f2ac"
+    },
+    {
+      "source": ".work/seed-vc-v1-tiny/xlsr/config.json",
+      "destination": "base/seed-vc-v1-tiny/xlsr/config.json",
+      "sha256": "0bffa0d0e98153e883b828d86491f3c6062cb563dc9d7a9cfd1790da30c286ac",
+      "repository": "facebook/wav2vec2-xls-r-300m",
+      "revision": "1a640f32ac3e39899438a2931f9924c02f080a54"
+    },
+    {
+      "source": ".work/seed-vc-v1-tiny/xlsr/preprocessor_config.json",
+      "destination": "base/seed-vc-v1-tiny/xlsr/preprocessor_config.json",
+      "sha256": "a2254a5b58f72cd4de3632f8eee64f3f098b7c1402128d2f419e7d00ae13e335",
+      "repository": "facebook/wav2vec2-xls-r-300m",
+      "revision": "1a640f32ac3e39899438a2931f9924c02f080a54"
+    },
+    {
+      "source": ".work/seed-vc-v1-tiny/xlsr/pytorch_model.bin",
+      "destination": "base/seed-vc-v1-tiny/xlsr/pytorch_model.bin",
+      "sha256": "d5e490574712ad0a6736923b9ed11d4cd51c78609c36205f704fc4e87b11d2e0",
+      "repository": "facebook/wav2vec2-xls-r-300m",
+      "revision": "1a640f32ac3e39899438a2931f9924c02f080a54"
+    },
     {
       "source": ".work/seed-vc-probe/weights/Plachta/Seed-VC/v2/cfm_small.pth",
       "destination": "base/seed-vc-v2/Plachta/Seed-VC/v2/cfm_small.pth",
@@ -117,52 +153,32 @@
       "revision": "39cdd19522fe896c227da691314d9a0e3b995486"
     },
     {
-      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/ckpts/pretrained_models/meanvc2_40ms_40ms.safetensors",
-      "destination": "base/meanvc2/ckpts/pretrained_models/meanvc2_40ms_40ms.safetensors",
-      "sha256": "01caafec9a3991a5514df9412952d24ae3370406358a01e20e03df41f2f5d515",
-      "repository": "ASLP-lab/MeanVC2",
-      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
-      "mode": "40ms"
-    },
-    {
       "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/preprocess/ckpts/fastu2pp_80ms.pt",
       "destination": "base/meanvc2/preprocess/ckpts/fastu2pp_80ms.pt",
       "sha256": "4338739bd13e0f7718276373e9547ce1f9aa02ec0867452860df9e837f90e4d2",
       "repository": "ASLP-lab/MeanVC2",
-      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
-      "mode": "40ms"
-    },
-    {
-      "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/src/config/config_40ms_40ms.json",
-      "destination": "base/meanvc2/src/config/config_40ms_40ms.json",
-      "sha256": "1207e631961b8b0a983f248b77dee0d9b8441c521c8955ffbec89d251064ba43",
-      "repository": "ASLP-lab/MeanVC2",
-      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
-      "mode": "40ms"
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486"
     },
     {
       "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/ckpts/pretrained_models/meanvc2_120ms_40ms.safetensors",
       "destination": "base/meanvc2/ckpts/pretrained_models/meanvc2_120ms_40ms.safetensors",
       "sha256": "04ea21a4fb55400469e6004ae842c3e7f059f759e92946fb95123418cad5d818",
       "repository": "ASLP-lab/MeanVC2",
-      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
-      "mode": "120ms"
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486"
     },
     {
       "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/preprocess/ckpts/fastu2pp_160ms.pt",
       "destination": "base/meanvc2/preprocess/ckpts/fastu2pp_160ms.pt",
       "sha256": "9a372c1b7178f564a15da1cd36901d7d0c9081a2fabf53cb6cc0d971deca4928",
       "repository": "ASLP-lab/MeanVC2",
-      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
-      "mode": "120ms"
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486"
     },
     {
       "source": ".work/meanvc2-probe/MeanVC2-13acf84c1bf135ea5edad9c245b345289b06b33e/src/config/config_120ms_40ms.json",
       "destination": "base/meanvc2/src/config/config_120ms_40ms.json",
       "sha256": "7c5a07dea3ec1180f79a9f01fe55f5c3bd09d219ed0936d4ea178c116b295d49",
       "repository": "ASLP-lab/MeanVC2",
-      "revision": "39cdd19522fe896c227da691314d9a0e3b995486",
-      "mode": "120ms"
+      "revision": "39cdd19522fe896c227da691314d9a0e3b995486"
     }
   ],
   "voices": [

@@ -89,6 +89,33 @@ class ReleaseTransactions(unittest.TestCase):
         self.assertFalse((self.root / ".rollback").exists())
         self.assertFalse((self.root / ".failed").exists())
 
+    def test_upgrade_ignores_only_regenerated_worker_runtime_caches(self):
+        installed = self.bundle("VoxSoloCYF", "old")
+        candidate = self.bundle("candidate", "new")
+        bytecode = installed / "worker/runtime/librosa/core/__pycache__/codec.cpython-312.pyc"
+        numba_cache = installed / "worker/runtime/librosa/core/__pycache__/audio.1.nbc"
+        bytecode.parent.mkdir(parents=True)
+        bytecode.write_bytes(b"old bytecode")
+        numba_cache.write_bytes(b"old numba cache")
+
+        with self.assertRaisesRegex(ValueError, "worker/runtime/librosa"):
+            release.validate(installed)
+        release.publish(candidate, installed, probe=lambda _: None)
+        self.assertEqual(release.validate(installed)["build_id"], "new")
+
+    def test_upgrade_replaces_a_partially_removed_install_and_keeps_data(self):
+        installed = self.bundle("VoxSoloCYF", "old")
+        candidate = self.bundle("candidate", "new")
+        release.write_json(installed / "data/settings.json", {"keep": "selected voice"})
+        (installed / "licenses").mkdir()
+        (installed / "licenses/old-license.txt").write_text("old")
+        (installed / "licenses/old-license.txt").unlink()
+
+        release.publish(candidate, installed, probe=lambda _: None)
+
+        self.assertEqual(release.validate(installed)["build_id"], "new")
+        self.assertEqual(release.read_json(installed / "data/settings.json"), {"keep": "selected voice"})
+
     def test_mismatched_worker_and_escaping_paths_are_rejected_before_publish(self):
         installed = self.bundle("VoxSoloCYF", "old")
         candidate = self.bundle("candidate", "new")
@@ -134,6 +161,41 @@ class ReleaseTransactions(unittest.TestCase):
         release.publish(candidate, installed, probe=lambda _: None)
         self.assertFalse((installed / "data/legacy-rvc-voices/p231").exists())
         self.assertFalse((installed / "models/voices/p231").exists())
+
+    def test_stage_models_uses_complete_lock(self):
+        repo = self.root / "repo"
+        stage = self.root / "candidate"
+        files = (
+            "base/seed-vc-v1-tiny/hift.pt",
+            "base/seed-vc-v2/Plachta/Seed-VC/v2/cfm_small.pth",
+            "base/meanvc2/preprocess/ckpts/fastu2pp_80ms.pt",
+            "base/meanvc2/preprocess/ckpts/fastu2pp_160ms.pt",
+        )
+        assets = []
+        for relative in files:
+            source = repo / relative
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(relative)
+            assets.append({"source": relative, "destination": relative, "sha256": release.digest(source)})
+        for relative in (
+            ".work/seed-vc-probe/upstream/LICENSE",
+            ".work/meanvc2-probe/MeanVC2-mean-revision/README.md",
+            ".work/voice-reference-probe/reference-manifest.json",
+        ):
+            source = repo / relative
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(relative)
+        lock = repo / "voice-models.json"
+        release.write_json(lock, {"upstream": {"meanvc2": "mean-revision"}, "mean_model": "120ms",
+                                  "models": assets, "voices": []})
+
+        release.stage_models(stage, repo, lock)
+
+        for relative in files:
+            self.assertEqual((stage / "models" / relative).read_text(), relative)
+        manifest = release.read_json(stage / "licenses/voice-assets.json")
+        self.assertEqual(manifest["mean_model"], "120ms")
+        self.assertEqual(set(manifest["assets"]), set(files))
 
     def test_source_snapshot_captures_new_import_and_isolated_qml(self):
         repo = self.root / "repo"

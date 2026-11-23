@@ -16,6 +16,7 @@ from time import monotonic
 import uuid
 
 from voxsolo.backend.control import Outbox
+from voxsolo.shared.engine_routes import ENGINE_NAMES, route_name
 from voxsolo.shared.errors import user_error_message
 from voxsolo.shared.protocol import receive_message
 from voxsolo.shared.runtime_env import PYTHON_UTF8_ENV
@@ -25,8 +26,8 @@ log = logging.getLogger("voxsolo.worker")
 CAPABILITIES = {"home": True, "voices": True, "diagnostics": True,
                 "virtual_microphone_setup": True, "calibration": False,
                 "import_voice": True, "voice_import": True,
-                "live_conversion": True, "file_conversion": True, "training": False}
-ENGINES = {"live": "MeanVC 2", "file": "Seed-VC v2"}
+                "live_conversion": True, "file_conversion": True}
+ENGINES = {mode: names["gpu"] for mode, names in ENGINE_NAMES.items()}
 FILE_OPERATIONS = {"convert_file", "play_file", "export_file"}
 
 
@@ -43,7 +44,8 @@ _WORKER_TRANSITIONS = {
     WorkerState.IDLE: {WorkerState.IDLE, WorkerState.PREPARING, WorkerState.ERROR},
     WorkerState.PREPARING: {WorkerState.PREPARING, WorkerState.RUNNING, WorkerState.CANCELLING,
                             WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
-    WorkerState.RUNNING: {WorkerState.RUNNING, WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
+    WorkerState.RUNNING: {WorkerState.RUNNING, WorkerState.PREPARING, WorkerState.STOPPING,
+                          WorkerState.IDLE, WorkerState.ERROR},
     WorkerState.CANCELLING: {WorkerState.CANCELLING, WorkerState.IDLE, WorkerState.ERROR},
     WorkerState.STOPPING: {WorkerState.STOPPING, WorkerState.IDLE, WorkerState.ERROR},
     WorkerState.ERROR: {WorkerState.ERROR, WorkerState.IDLE, WorkerState.PREPARING},
@@ -59,6 +61,8 @@ class Worker:
         self.disconnected = Event()
         self.job = self.session = None
         self.live_engine = self.live_voice = self.file_engine = None
+        self.live_device = self.file_device = None
+        self.gpu_reason = None
         self.voices = None
         self.converted_audio = None
         self.converted_voice_id = None
@@ -122,6 +126,32 @@ class Worker:
                 self.guard.disarm()
             self.emit("stage", dict(record))
 
+    def gpu_unavailable_reason(self):
+        if self.gpu_reason is None:
+            try:
+                import torch
+                available = torch.cuda.is_available()
+            except (ImportError, OSError, RuntimeError):
+                log.exception("Could not initialize GPU support")
+                self.gpu_reason = "显卡驱动或推理组件无法加载"
+            else:
+                self.gpu_reason = "" if available else "未检测到可用的 NVIDIA GPU 或驱动"
+        return self.gpu_reason
+
+    def compute_device(self, mode, requested):
+        if not isinstance(requested, str) or requested not in ENGINE_NAMES[mode]:
+            raise ValueError("请选择 CPU 或 GPU。")
+        reason = self.gpu_unavailable_reason() if requested == "gpu" else ""
+        if reason:
+            self.fallback_to_cpu(mode, reason)
+            return "cpu"
+        return requested
+
+    def fallback_to_cpu(self, mode, reason):
+        if not self.cancelled.is_set():
+            self.send({"event": "compute_fallback", "session_id": self.session_id,
+                       "data": {"mode": mode, "reason": reason}}, reliable=True)
+
     def hello(self, args):
         from voxsolo.shared.release import runtime_identity
         identity = runtime_identity(self.root)
@@ -132,15 +162,24 @@ class Worker:
         if requested_version is not None and (type(requested_version) is not int or requested_version != identity["protocol_version"]):
             raise ValueError("界面与声音引擎协议不兼容，请更新完整软件")
         self.voices = voice_catalog(self.root)
+        reason = self.gpu_unavailable_reason()
         self.hello_complete = True
         if self.guard is not None:
             self.guard.disarm()
         return {**identity, "session_id": self.session_id, "sample_rate": 48000,
                 "engine": "meanvc2-seedvc", "engines": dict(ENGINES),
-                "capabilities": dict(CAPABILITIES), "voices": self.public_voices()}
+                 "capabilities": dict(CAPABILITIES), "voices": self.public_voices(),
+                 "gpu_unavailable_reason": reason}
 
     def public_voices(self):
-        return [voice.public() for voice in self.voices.values()]
+        from voxsolo.backend.engines.meanvc2 import MeanVcPaths
+
+        checkpoints = MeanVcPaths.for_app(self.root).weights / "preprocess/ckpts"
+        can_prepare = all((checkpoints / name).is_file() for name in (
+            "wavlm_large_finetune.pth", "wavlm_large_cfg.pt",
+        ))
+        return [{**voice.public(), "cpu": voice.speaker is not None or can_prepare, "gpu": True}
+                for voice in self.voices.values()]
 
     def get_voice(self, voice_id):
         if self.voices is None:
@@ -169,20 +208,66 @@ class Worker:
             self.voices = voice_catalog(self.root)
             self.emit("voices_imported", {"selected": imported, "voices": self.public_voices()})
 
-    def get_live_engine(self, voice_id):
+    def cpu_speaker(self, voice):
+        if voice.speaker is not None:
+            return voice.speaker
+        from hashlib import file_digest
+        from voxsolo.backend.engines.meanvc2 import MeanVcPaths, prepare_speaker
+
+        paths = MeanVcPaths.for_app(self.root)
+        if not all((paths.weights / "preprocess/ckpts" / name).is_file() for name in (
+            "wavlm_large_finetune.pth", "wavlm_large_cfg.pt",
+        )):
+            raise ValueError("这款音色缺少 CPU 音色资料，请选择支持实时变声的音色或换用 GPU")
+        with voice.reference.open("rb") as source:
+            key = file_digest(source, "sha256").hexdigest()
+        directory = self.root / "data/cache/meanvc2-speakers"
+        directory.mkdir(parents=True, exist_ok=True)
+        cached = directory / f"{key}.npy"
+        if not cached.is_file():
+            staged = directory / f"{key}.part"
+            try:
+                with self.stage("warmup", "正在准备 CPU 音色", timeout=120):
+                    prepare_speaker(paths, voice.reference, staged)
+                if self.cancelled.is_set():
+                    return None
+                staged.replace(cached)
+            finally:
+                staged.unlink(missing_ok=True)
+        return cached
+
+    def release_live_engine(self):
+        if self.live_engine is not None:
+            self.live_engine.unload()
+        self.live_engine = self.live_voice = self.live_device = None
+
+    def release_file_engine(self):
+        if self.file_engine is not None:
+            self.file_engine.unload()
+        self.file_engine = self.file_device = None
+
+    def get_live_engine(self, voice_id, device="cpu"):
         from voxsolo.backend.engines.meanvc2 import MeanVcEngine, MeanVcPaths
 
         voice = self.get_voice(voice_id)
-        if voice.speaker is None:
-            raise ValueError("这款音色目前可用于音频文件变声，请选择支持实时变声的音色")
         if self.cancelled.is_set():
             return None
-        if self.file_engine is not None:
-            self.file_engine.unload()
-            self.file_engine = None
-        if self.live_voice != voice:
-            self.live_engine = MeanVcEngine(MeanVcPaths.for_app(self.root, model="40ms"), voice.speaker, device="cpu")
+        self.release_file_engine()
+        if self.live_voice != voice or self.live_device != device:
+            self.release_live_engine()
+            if device == "gpu":
+                from voxsolo.backend.engines.seed_vc_tiny import SeedVcTinyEngine, SeedVcTinyPaths
+
+                self.live_engine = SeedVcTinyEngine(SeedVcTinyPaths.for_app(self.root), voice.reference)
+            else:
+                speaker = self.cpu_speaker(voice)
+                if speaker is None:
+                    return None
+                self.live_engine = MeanVcEngine(
+                    MeanVcPaths.for_app(self.root, model="120ms", fast_encoder=True), speaker, device="cpu",
+                )
             self.live_voice = voice
+            self.live_device = device
         with self.stage("warmup", "正在准备实时声音引擎", timeout=120):
             if not self.live_engine.warmup(self.cancelled):
                 self.live_engine.restore_threads()
@@ -216,11 +301,44 @@ class Worker:
             self.device(monitor, "output", physical=True)
         return input_device
 
+    def prepare_live(self, args):
+        voice_id = args.get("voice_id", DEFAULT_VOICE)
+        device = self.compute_device("live", args.get("compute_device", "cpu"))
+        if device == "cpu":
+            return self.get_live_engine(voice_id), device
+        try:
+            return self.get_live_engine(voice_id, "gpu"), device
+        except (ImportError, OSError, RuntimeError, ValueError):
+            if self.cancelled.is_set():
+                return None, device
+            log.exception("GPU live warmup failed")
+            self.release_live_engine()
+            self.fallback_to_cpu("live", "GPU 实时引擎无法启动")
+            return self.get_live_engine(voice_id), "cpu"
+
+    @staticmethod
+    def gpu_execution_error(error):
+        return isinstance(error, RuntimeError) and any(marker in str(error).casefold() for marker in (
+            "cuda", "cudnn", "cublas", "cusolver", "gpu", "out of memory",
+        ))
+
     def live(self, args):
+        self.validate_start(args)
+        engine, device = self.prepare_live(args)
+        try:
+            self.run_live(args, engine)
+        except RuntimeError as error:
+            if device != "gpu" or self.cancelled.is_set() or not self.gpu_execution_error(error):
+                raise
+            log.exception("GPU live conversion failed")
+            self.release_live_engine()
+            self.fallback_to_cpu("live", "GPU 实时推理中断")
+            self.status("preparing", "正在切换到 CPU")
+            self.run_live(args, self.get_live_engine(args.get("voice_id", DEFAULT_VOICE)))
+
+    def run_live(self, args, engine):
         from voxsolo.backend.session.live import LiveSession
 
-        self.validate_start(args)
-        engine = self.get_live_engine(args.get("voice_id", DEFAULT_VOICE))
         if engine is None or self.cancelled.is_set():
             return
         self.session = LiveSession(self.audio, engine, engine.block_ms, self.cancelled, self.emit)
@@ -242,7 +360,7 @@ class Worker:
             self.session = None
 
     def warmup(self, args):
-        engine = self.get_live_engine(args.get("voice_id", DEFAULT_VOICE))
+        engine, _ = self.prepare_live(args)
         if engine is not None:
             engine.restore_threads()
 
@@ -261,7 +379,6 @@ class Worker:
         import numpy as np
 
         from voxsolo.backend.audio.wasapi import RATE
-        from voxsolo.backend.engines.seed_vc import SeedVcConfig, SeedVcEngine, SeedVcPaths
         from voxsolo.backend.session.file_conversion import ConvertedAudio, read_source_audio
 
         operation = "convert_file"
@@ -278,24 +395,9 @@ class Worker:
             self.file_event(operation, "cancelled")
             return
 
-        self.live_engine = self.live_voice = None
-        if self.file_engine is None:
-            self.file_engine = SeedVcEngine(SeedVcPaths.for_app(self.root))
-        with self.stage("model_load", "正在加载文件变声模型", timeout=180):
-            if not self.file_engine.warmup(self.cancelled):
-                self.file_event(operation, "cancelled")
-                return
-
-        def progress(fraction):
-            if self.guard is not None:
-                self.guard.arm("file_convert", 180)
-            self.file_event(operation, "converting", progress=fraction)
-
-        config = SeedVcConfig(steps=30, intelligibility=0.7, similarity=0.7)
-        self.file_event(operation, "converting", progress=0.0)
-        with self.stage("file_convert", "正在变声", timeout=180):
-            pcm = self.file_engine.convert(source.pcm, source.sample_rate, voice.reference, config,
-                                           self.cancelled, progress)
+        self.release_live_engine()
+        device = self.compute_device("file", args.get("compute_device", "gpu"))
+        pcm, device = self.run_file_conversion(source, voice, device)
         if pcm is None or self.cancelled.is_set():
             self.file_event(operation, "cancelled")
             return
@@ -309,7 +411,71 @@ class Worker:
                 return
             self.converted_audio = ConvertedAudio(source.source, pcm, source.sample_rate)
             self.converted_voice_id = voice.id
-            self.file_event(operation, "ready", progress=1.0)
+            self.file_event(operation, "ready", progress=1.0, engine=route_name("file", device),
+                            voice_id=voice.id)
+
+    def run_file_conversion(self, source, voice, device):
+        if device == "gpu":
+            try:
+                ready = self.prepare_file_engine(device)
+            except (ImportError, OSError, RuntimeError, ValueError):
+                if self.cancelled.is_set():
+                    return None, device
+                log.exception("GPU file warmup failed")
+                self.fallback_to_cpu("file", "GPU 文件引擎无法启动")
+            else:
+                if not ready:
+                    return None, device
+                try:
+                    return self.convert_with_engine(source, voice, device), device
+                except RuntimeError as error:
+                    if self.cancelled.is_set() or not self.gpu_execution_error(error):
+                        raise
+                    log.exception("GPU file conversion failed")
+                    self.fallback_to_cpu("file", "GPU 文件推理中断")
+            device = "cpu"
+            self.file_event("convert_file", "loading", progress=0.0)
+        if self.prepare_file_engine(device):
+            return self.convert_with_engine(source, voice, device), device
+        return None, device
+
+    def prepare_file_engine(self, device):
+        if self.cancelled.is_set():
+            return False
+        if self.file_device != device:
+            self.release_file_engine()
+            if device == "gpu":
+                from voxsolo.backend.engines.seed_vc import SeedVcEngine, SeedVcPaths
+
+                self.file_engine = SeedVcEngine(SeedVcPaths.for_app(self.root))
+            else:
+                from voxsolo.backend.engines.meanvc2 import MeanVcPaths
+                from voxsolo.backend.engines.meanvc2_file import MeanVcFileEngine
+
+                self.file_engine = MeanVcFileEngine(MeanVcPaths.for_app(self.root, "120ms"))
+            self.file_device = device
+        with self.stage("model_load", "正在加载文件变声模型", timeout=180):
+            return self.file_engine.warmup(self.cancelled)
+
+    def convert_with_engine(self, source, voice, device):
+        if device == "gpu":
+            from voxsolo.backend.engines.seed_vc import SeedVcConfig
+
+            inputs = (voice.reference, SeedVcConfig(steps=30, intelligibility=0.7, similarity=0.7))
+        else:
+            speaker = self.cpu_speaker(voice)
+            if speaker is None:
+                return None
+            inputs = (speaker,)
+
+        def progress(fraction):
+            if self.guard is not None:
+                self.guard.arm("file_convert", 180)
+            self.file_event("convert_file", "converting", progress=fraction)
+
+        self.file_event("convert_file", "converting", progress=0.0)
+        with self.stage("file_convert", "正在变声", timeout=180):
+            return self.file_engine.convert(source.pcm, source.sample_rate, *inputs, self.cancelled, progress)
 
     def play_file(self, args):
         from voxsolo.backend.audio.wasapi import RATE
