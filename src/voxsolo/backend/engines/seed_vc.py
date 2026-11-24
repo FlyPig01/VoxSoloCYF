@@ -9,6 +9,8 @@ from threading import Event
 
 import numpy as np
 
+from voxsolo.shared.file_pitch import FilePitch
+
 
 _MODEL_RATE = 44_100
 _FEATURE_RATE = 16_000
@@ -128,8 +130,15 @@ def _load_weights(model, state, *, derived=()):
     model.load_state_dict(compatible, strict=not derived)
 
 
-def _align_pitch(torch, source_f0, reference_f0):
+def _align_pitch(source_f0, reference_f0, pitch: FilePitch):
     voiced_source = source_f0 > 1
+    if pitch.mode == "manual":
+        if pitch.tenths == 0:
+            return source_f0
+        shifted = source_f0.clone()
+        shifted[voiced_source] *= 2 ** (pitch.tenths / 120)
+        return shifted
+
     voiced_reference = reference_f0 > 1
     shifted = (source_f0 + 1e-5).log()
     if voiced_source.any() and voiced_reference.any():
@@ -259,7 +268,7 @@ class SeedVcEngine:
 
     def convert(
         self, pcm: np.ndarray, sample_rate: int, reference: Path, cancel: Event,
-        progress: Callable[[float], None] | None = None,
+        progress: Callable[[float], None] | None = None, *, pitch: FilePitch = FilePitch(),
     ) -> np.ndarray | None:
         if cancel.is_set():
             return None
@@ -286,7 +295,7 @@ class SeedVcEngine:
         torch.set_num_threads(1)
         try:
             with torch.random.fork_rng(devices=[torch.cuda.current_device()]), torch.inference_mode():
-                result = self._render(torch, model_pcm, target, cancel, report)
+                result = self._render(torch, model_pcm, target, pitch, cancel, report)
         except _Cancelled:
             return None
         finally:
@@ -316,7 +325,7 @@ class SeedVcEngine:
         )
         return encoded.last_hidden_state[:, :waveform.numel() // _WHISPER_HOP + 1].float()
 
-    def _render(self, torch, model_pcm, reference, cancel, report):
+    def _render(self, torch, model_pcm, reference, pitch, cancel, report):
         import torchaudio
 
         models = self._models
@@ -346,7 +355,7 @@ class SeedVcEngine:
         prompt_f0 = _infer_f0(torch, models.rmvpe, prompt16, cancel)
         source_f0 = _infer_f0(torch, models.rmvpe, source16, cancel)
         _check_cancel(cancel)
-        shifted_f0 = _align_pitch(torch, source_f0, prompt_f0)
+        shifted_f0 = _align_pitch(source_f0, prompt_f0, pitch)
         prompt_frames = prompt_mel.shape[-1]
         prompt_condition = models.regulator(prompt_content, prompt_frames, prompt_f0)
         # The official reflected STFT yields one mel frame per full hop in the source.

@@ -21,6 +21,8 @@ Item {
     ]
     readonly property var selectedExportFormat: exportFormats[Math.max(0, exportFormat.currentIndex)]
     readonly property bool working: ["loading", "converting", "cancelling"].includes(phase)
+    readonly property bool pitchAvailable: available && vm.filePitchAvailable
+    readonly property bool canEditPitch: pitchAvailable && conversion.canChoose === true && !working
 
     function phaseText() {
         if (page.conversion.error)
@@ -137,16 +139,98 @@ Item {
                         }
 
                         RowLayout {
+                            objectName: "fileConversionOptions"
                             Layout.fillWidth: true
-                            SectionLabel { text: qsTr("处理设备") }
-                            SegmentedChoice {
-                                objectName: "fileComputeChoice"
-                                optionWidth: 75
-                                options: [{ key: "gpu", label: "GPU" }, { key: "cpu", label: "CPU" }]
-                                selectedKey: page.vm.fileCompute
-                                enabled: page.conversion.canChoose === true
-                                onSelected: function(key) { page.vm.setFileCompute(key); }
+                            spacing: T.Theme.spaceMedium
+
+                            RowLayout {
+                                spacing: T.Theme.spaceSmall
+                                SectionLabel { text: qsTr("处理设备") }
+                                SegmentedChoice {
+                                    objectName: "fileComputeChoice"
+                                    optionWidth: 68
+                                    options: [{ key: "gpu", label: "GPU" }, { key: "cpu", label: "CPU" }]
+                                    selectedKey: page.vm.fileCompute
+                                    enabled: page.conversion.canChoose === true
+                                    onSelected: function(key) { page.vm.setFileCompute(key); }
+                                }
                             }
+
+                            RowLayout {
+                                visible: page.pitchAvailable
+                                spacing: T.Theme.spaceSmall
+                                SectionLabel { text: qsTr("音高") }
+                                SegmentedChoice {
+                                    objectName: "filePitchModeChoice"
+                                    optionWidth: 52
+                                    options: [{ key: "auto", label: qsTr("自动") },
+                                              { key: "manual", label: qsTr("手动") }]
+                                    selectedKey: page.vm.filePitchMode
+                                    enabled: page.canEditPitch
+                                    onSelected: function(key) { page.vm.setFilePitchMode(key); }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: 315
+                                visible: page.pitchAvailable && page.vm.filePitchMode === "manual"
+                                enabled: page.canEditPitch
+                                spacing: T.Theme.spaceSmall
+
+                                Slider {
+                                    objectName: "filePitchSlider"
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 72
+                                    Layout.preferredWidth: 168
+                                    from: -24
+                                    to: 24
+                                    stepSize: 0.1
+                                    snapMode: Slider.SnapAlways
+                                    value: page.vm.filePitchTenths / 10
+                                    palette.highlight: T.Theme.accent
+                                    Accessible.name: qsTr("调整音高（半音）")
+                                    onMoved: page.vm.setFilePitchTenths(Math.round(value * 10))
+                                }
+                                TextField {
+                                    id: pitchInput
+                                    objectName: "filePitchInput"
+                                    Layout.preferredWidth: 76
+                                    Layout.preferredHeight: 36
+                                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                                    horizontalAlignment: Text.AlignHCenter
+                                    selectByMouse: true
+                                    color: enabled ? T.Theme.text : T.Theme.secondary
+                                    font.family: T.Theme.fontFamily
+                                    font.pixelSize: T.Theme.fontBody
+                                    Accessible.name: qsTr("手动输入音高（半音）")
+                                    Accessible.description: qsTr("范围为负 24 到正 24，最多一位小数。")
+                                    text: displayValue()
+                                    onEditingFinished: commit()
+
+                                    function displayValue(): string {
+                                        return (page.vm.filePitchTenths / 10).toLocaleString(Qt.locale(), "f", 1);
+                                    }
+
+                                    function commit() {
+                                        const input = text.trim().replace(",", ".");
+                                        if (/^[+-]?(?:[0-9]{1,2}(?:\.[0-9])?|\.[0-9])$/.test(input)) {
+                                            const tenths = Math.round(Number(input) * 10);
+                                            if (tenths >= -240 && tenths <= 240)
+                                                page.vm.setFilePitchTenths(tenths);
+                                        }
+                                        text = Qt.binding(displayValue);
+                                    }
+
+                                    background: Rectangle {
+                                        color: pitchInput.enabled ? T.Theme.surface : T.Theme.subtle
+                                        radius: T.Theme.radiusSmall
+                                        border.color: pitchInput.activeFocus ? T.Theme.accent : T.Theme.strongBorder
+                                    }
+                                }
+                                SectionLabel { text: qsTr("半音") }
+                            }
+
                             Item { Layout.fillWidth: true }
                         }
 
@@ -160,62 +244,54 @@ Item {
                         }
 
                         RowLayout {
+                            objectName: "fileActionRow"
                             Layout.fillWidth: true
-                            spacing: T.Theme.spaceSmall
+                            spacing: T.Theme.spaceMedium
 
-                            SectionLabel { text: qsTr("音色") }
-                            ComboBox {
-                                id: voiceSelect
+                            Panel {
                                 objectName: "conversionVoice"
                                 Layout.fillWidth: true
-                                Layout.maximumWidth: 285
-                                Layout.preferredHeight: 42
-                                model: page.vm.fileVoices
-                                textRole: "name"
-                                valueRole: "id"
-                                currentIndex: indexOfValue(page.conversion.voiceId || "")
-                                enabled: page.conversion.canChoose === true && count > 0
-                                Accessible.name: qsTr("变声音色")
-                                font.family: T.Theme.fontFamily
-                                font.pixelSize: T.Theme.fontBody
-                                contentItem: Text {
-                                    text: voiceSelect.currentIndex < 0 ? qsTr("请选择音色") : voiceSelect.displayText
-                                    textFormat: Text.PlainText
-                                    leftPadding: 12
-                                    rightPadding: 32
-                                    verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
-                                    color: voiceSelect.enabled ? T.Theme.text : T.Theme.secondary
-                                    font: voiceSelect.font
+                                implicitHeight: selectedVoiceContent.implicitHeight + 2 * T.Theme.spaceSmall
+                                color: T.Theme.subtle
+                                border.color: T.Theme.border
+
+                                RowLayout {
+                                    id: selectedVoiceContent
+                                    anchors.fill: parent
+                                    anchors.margins: T.Theme.spaceSmall
+                                    spacing: T.Theme.spaceSmall
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 36
+                                        Layout.preferredHeight: 36
+                                        radius: T.Theme.radiusSmall
+                                        color: T.Theme.accentTint
+                                        Glyph {
+                                            anchors.centerIn: parent
+                                            width: 21
+                                            height: 21
+                                            name: "wave"
+                                            stroke: T.Theme.accent
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        SectionLabel { text: qsTr("当前音色") }
+                                        Text {
+                                            objectName: "conversionVoiceName"
+                                            Layout.fillWidth: true
+                                            text: page.conversion.voiceName || qsTr("未选择音色")
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            color: T.Theme.text
+                                            font.pixelSize: T.Theme.fontSection
+                                            font.weight: Font.DemiBold
+                                        }
+                                    }
                                 }
-                                indicator: Glyph {
-                                    x: voiceSelect.width - 27
-                                    y: (voiceSelect.height - height) / 2
-                                    width: 17
-                                    height: 17
-                                    name: "chevronDown"
-                                    stroke: T.Theme.secondary
-                                }
-                                background: Rectangle {
-                                    color: voiceSelect.enabled ? T.Theme.surface : T.Theme.subtle
-                                    radius: T.Theme.radiusSmall
-                                    border.color: voiceSelect.visualFocus ? T.Theme.accent : T.Theme.strongBorder
-                                }
-                                onActivated: page.vm.setFileConversionVoice(currentValue)
-                            }
-                            Item { Layout.fillWidth: true }
-                            ComboBox {
-                                id: exportFormat
-                                objectName: "conversionExportFormat"
-                                model: page.exportFormats
-                                textRole: "name"
-                                Layout.preferredHeight: 42
-                                Layout.preferredWidth: 90
-                                visible: page.conversion.hasResult === true
-                                enabled: page.conversion.canExport === true
-                                Accessible.name: qsTr("导出格式")
-                                font.family: T.Theme.fontFamily
-                                font.pixelSize: T.Theme.fontBody
                             }
                             StudioButton {
                                 objectName: "cancelConversion"
@@ -232,8 +308,19 @@ Item {
                                 tone: "primary"
                                 visible: !page.working
                                 enabled: page.conversion.canConvert === true
-                                onClicked: page.vm.startFileConversion(page.conversion.voiceId || "")
+                                onClicked: {
+                                    if (pitchInput.visible && pitchInput.activeFocus)
+                                        pitchInput.commit();
+                                    page.vm.startFileConversion();
+                                }
                             }
+                        }
+
+                        StatusNotice {
+                            Layout.fillWidth: true
+                            text: page.conversion.voiceUnavailable
+                                  ? qsTr("当前音色不支持所选处理设备。请更换设备，或到音色库选择其他音色。")
+                                  : !page.conversion.voiceId ? qsTr("请先在音色库选择音色。") : ""
                         }
 
                         ProgressBar {
@@ -277,8 +364,8 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            visible: page.conversion.hasResult && !!page.conversion.resultVoice
-                            text: page.conversion.resultVoice || ""
+                            visible: page.conversion.hasResult && text.length > 0
+                            text: [page.conversion.resultVoice, page.conversion.resultPitch].filter(Boolean).join(" · ")
                             textFormat: Text.PlainText
                             color: T.Theme.secondary
                             font.pixelSize: T.Theme.fontCaption
@@ -326,6 +413,19 @@ Item {
                                 }
                             }
                             Item { Layout.fillWidth: true }
+                            ComboBox {
+                                id: exportFormat
+                                objectName: "conversionExportFormat"
+                                model: page.exportFormats
+                                textRole: "name"
+                                Layout.preferredHeight: 42
+                                Layout.preferredWidth: 90
+                                visible: page.conversion.hasResult === true
+                                enabled: page.conversion.canExport === true
+                                Accessible.name: qsTr("导出格式")
+                                font.family: T.Theme.fontFamily
+                                font.pixelSize: T.Theme.fontBody
+                            }
                             StudioButton {
                                 objectName: "exportConversion"
                                 text: qsTr("导出音频")

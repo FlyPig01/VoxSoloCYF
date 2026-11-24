@@ -2,14 +2,39 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
+from importlib.util import find_spec
 from unittest.mock import Mock
 
 import numpy as np
 
-from voxsolo.backend.engines.seed_vc import SeedVcEngine, SeedVcPaths, _infer_f0
+from voxsolo.backend.engines.seed_vc import SeedVcEngine, SeedVcPaths, _align_pitch, _infer_f0
+from voxsolo.shared.file_pitch import FilePitch
 
 
 class SeedVcFileTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec("torch"), "requires the model runtime")
+    def test_manual_pitch_multiplies_only_voiced_source_frames(self):
+        import torch
+
+        source = torch.tensor([[0.0, 0.5, 100.0, 220.0, 0.0]])
+        target = torch.tensor([[0.0, 320.0, 275.0]])
+        for shift, ratio in ((-240, 0.25), (-120, 0.5), (0, 1.0), (1, 2 ** (1 / 120)), (240, 4.0)):
+            with self.subTest(shift=shift):
+                result = _align_pitch(source, target, FilePitch("manual", shift))
+                expected = torch.tensor([[0.0, 0.5, 100.0 * ratio, 220.0 * ratio, 0.0]])
+                torch.testing.assert_close(result, expected)
+        torch.testing.assert_close(source, torch.tensor([[0.0, 0.5, 100.0, 220.0, 0.0]]))
+        torch.testing.assert_close(target, torch.tensor([[0.0, 320.0, 275.0]]))
+
+    @unittest.skipUnless(find_spec("torch"), "requires the model runtime")
+    def test_auto_pitch_keeps_median_alignment(self):
+        import torch
+
+        source = torch.tensor([[0.0, 100.0, 200.0, 400.0]])
+        target = torch.tensor([[0.0, 100.0, 300.0, 600.0]])
+        actual = _align_pitch(source, target, FilePitch("auto", 120))
+        torch.testing.assert_close(actual, torch.tensor([[1e-5, 150.0, 300.0, 600.0]]))
+
     def test_cancelled_or_invalid_audio_does_not_load_models(self):
         root = Path.cwd()
         engine = SeedVcEngine(SeedVcPaths(root, root, root, root / "speaker.bin"))

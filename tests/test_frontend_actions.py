@@ -228,8 +228,14 @@ class FrontendActionTests(unittest.TestCase):
         }})
         bridge._on_message({"event": "status", "data": {"state": "idle", "operation": ""}})
         bridge.setVoice("imported")
-        self.assertEqual(bridge.voiceId, "ssb0009")
+        self.assertEqual(bridge.voiceId, "imported")
         self.assertEqual(bridge.fileConversion["voiceId"], "imported")
+        self.assertFalse(bridge.canStart)
+
+        voice = next(entry for entry in bridge.voices if entry["id"] == "imported")
+        self.assertTrue(voice["selectable"])
+        self.assertTrue(voice["file"])
+        self.assertFalse(voice["live"])
 
     def test_file_only_worker_disables_live_controls(self):
         self.bridge._capabilities["live_conversion"] = False

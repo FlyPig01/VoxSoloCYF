@@ -18,6 +18,7 @@ import uuid
 from voxsolo.backend.control import Outbox
 from voxsolo.shared.engine_routes import ENGINE_NAMES, route_name
 from voxsolo.shared.errors import user_error_message
+from voxsolo.shared.file_pitch import FilePitch
 from voxsolo.shared.protocol import receive_message
 from voxsolo.shared.runtime_env import PYTHON_UTF8_ENV
 from voxsolo.backend.reference_voices import DEFAULT_VOICE, voice_catalog
@@ -383,6 +384,7 @@ class Worker:
 
         operation = "convert_file"
         path = self.file_path(args)
+        pitch = FilePitch.from_args(args)
         voice = self.get_voice(args.get("voice_id", DEFAULT_VOICE))
         if (self.converted_audio is not None and
                 (self.converted_audio.source != path.resolve() or self.converted_voice_id != voice.id)):
@@ -397,7 +399,7 @@ class Worker:
 
         self.release_live_engine()
         device = self.compute_device("file", args.get("compute_device", "gpu"))
-        pcm, device = self.run_file_conversion(source, voice, device)
+        pcm, device = self.run_file_conversion(source, voice, device, pitch)
         if pcm is None or self.cancelled.is_set():
             self.file_event(operation, "cancelled")
             return
@@ -411,10 +413,13 @@ class Worker:
                 return
             self.converted_audio = ConvertedAudio(source.source, pcm, source.sample_rate)
             self.converted_voice_id = voice.id
+            settings = {}
+            if device == "gpu":
+                settings = {"pitch_mode": pitch.mode, "pitch_tenths": pitch.tenths if pitch.mode == "manual" else 0}
             self.file_event(operation, "ready", progress=1.0, engine=route_name("file", device),
-                            voice_id=voice.id)
+                            voice_id=voice.id, **settings)
 
-    def run_file_conversion(self, source, voice, device):
+    def run_file_conversion(self, source, voice, device, pitch: FilePitch):
         if device == "gpu":
             try:
                 ready = self.prepare_file_engine(device)
@@ -427,7 +432,7 @@ class Worker:
                 if not ready:
                     return None, device
                 try:
-                    return self.convert_with_engine(source, voice, device), device
+                    return self.convert_with_engine(source, voice, pitch=pitch), device
                 except RuntimeError as error:
                     if self.cancelled.is_set() or not self.gpu_execution_error(error):
                         raise
@@ -436,7 +441,7 @@ class Worker:
             device = "cpu"
             self.file_event("convert_file", "loading", progress=0.0)
         if self.prepare_file_engine(device):
-            return self.convert_with_engine(source, voice, device), device
+            return self.convert_with_engine(source, voice), device
         return None, device
 
     def prepare_file_engine(self, device):
@@ -457,14 +462,10 @@ class Worker:
         with self.stage("model_load", "正在加载文件变声模型", timeout=180):
             return self.file_engine.warmup(self.cancelled)
 
-    def convert_with_engine(self, source, voice, device):
-        if device == "gpu":
-            inputs = (voice.reference,)
-        else:
-            speaker = self.cpu_speaker(voice)
-            if speaker is None:
-                return None
-            inputs = (speaker,)
+    def convert_with_engine(self, source, voice, *, pitch: FilePitch | None = None):
+        reference = voice.reference if pitch is not None else self.cpu_speaker(voice)
+        if reference is None:
+            return None
 
         def progress(fraction):
             if self.guard is not None:
@@ -473,7 +474,8 @@ class Worker:
 
         self.file_event("convert_file", "converting", progress=0.0)
         with self.stage("file_convert", "正在变声", timeout=180):
-            return self.file_engine.convert(source.pcm, source.sample_rate, *inputs, self.cancelled, progress)
+            options = {"pitch": pitch} if pitch is not None else {}
+            return self.file_engine.convert(source.pcm, source.sample_rate, reference, self.cancelled, progress, **options)
 
     def play_file(self, args):
         from voxsolo.backend.audio.wasapi import RATE

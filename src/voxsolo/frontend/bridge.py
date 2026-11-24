@@ -20,6 +20,7 @@ from PySide6.QtCore import QObject, Property, QProcess, QProcessEnvironment, QTi
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFileDialog
 from voxsolo.shared.engine_routes import ENGINE_NAMES, route_name
+from voxsolo.shared.file_pitch import FilePitch
 from voxsolo.shared.protocol import VERSION
 from voxsolo.shared.release import PRODUCT_VERSION, runtime_identity
 from voxsolo.shared.runtime_env import PYTHON_UTF8_ENV
@@ -217,24 +218,26 @@ class StudioBridge(QObject):
                     voice[device] = entry[device] is True
             voices.setdefault(voice_id, voice)
         self._voices = voices
-        self._select_live_voice(selected)
-        if selected and self._voice_usable(voices.get(selected, {}), "file"):
-            self._file.voice_id = selected
-            self._file.reset_result()
+        self._restore_voice_selection(selected)
         self.voicesChanged.emit()
         self.changed.emit()
 
-    def _select_live_voice(self, selected=None):
-        live = [voice_id for voice_id, voice in self._voices.items() if self._voice_usable(voice, "live")]
+    def _restore_voice_selection(self, selected=None):
+        selectable = [voice_id for voice_id, voice in self._voices.items() if self._voice_selectable(voice)]
         saved = self._voice_id or self._settings.get("voice_id")
-        if isinstance(selected, str) and selected in live:
-            self._voice_id = selected
-        elif isinstance(saved, str) and saved in live:
-            self._voice_id = saved
-        elif _DEFAULT_VOICE_ID in live:
-            self._voice_id = _DEFAULT_VOICE_ID
+        if isinstance(selected, str) and selected in selectable:
+            self._update_voice_selection(selected)
+        elif isinstance(saved, str) and saved in self._voices:
+            self._update_voice_selection(saved)
+        elif _DEFAULT_VOICE_ID in selectable:
+            self._update_voice_selection(_DEFAULT_VOICE_ID)
         else:
-            self._voice_id = next(iter(live), "")
+            self._update_voice_selection(next(iter(selectable), ""))
+
+    def _update_voice_selection(self, voice_id: str) -> None:
+        if voice_id != self._voice_id:
+            self._voice_id = voice_id
+            self._file.reset_result()
 
     def _compute_device(self, mode):
         if self._compute_preference[mode] == "gpu" and not self._gpu_reasons[mode]:
@@ -243,6 +246,9 @@ class StudioBridge(QObject):
 
     def _voice_usable(self, voice, mode):
         return voice.get(self._compute_device(mode), voice.get(mode)) is True
+
+    def _voice_selectable(self, voice):
+        return self._voice_usable(voice, "live") or self._voice_usable(voice, "file")
 
     def _compute_notice(self, mode):
         if self._compute_preference[mode] == "gpu" and self._gpu_reasons[mode]:
@@ -256,8 +262,6 @@ class StudioBridge(QObject):
             self._show_toast(self._gpu_reasons[mode])
             return
         self._compute_preference[mode] = device
-        if mode == "live":
-            self._select_live_voice()
         self._save_timer.start()
         self.voicesChanged.emit()
         self.changed.emit()
@@ -683,7 +687,13 @@ class StudioBridge(QObject):
                         self._operation_deadline = monotonic() + (185 if phase == "converting" else 150)
             elif phase == "ready":
                 job.result_engine = str(data.get("engine") or self.fileEngine)
-                job.result_voice = str(self._voices.get(data.get("voice_id", job.voice_id), {}).get("name", ""))
+                job.result_voice = str(self._voices.get(data.get("voice_id", self._voice_id), {}).get("name", ""))
+                job.result_pitch = None
+                if "pitch_mode" in data:
+                    try:
+                        job.result_pitch = FilePitch.from_args(data)
+                    except ValueError:
+                        log.warning("Invalid file pitch in result metadata")
                 self._finish_file_conversion()
             elif phase == "cancelled":
                 job.restore_phase("cancelled")
@@ -708,7 +718,10 @@ class StudioBridge(QObject):
     def _finish_file_preview(self) -> None:
         operation = self._file.operation
         if operation == "convert_file":
-            self._on_file_conversion_event({"operation": operation, "phase": "ready"})
+            result = {"operation": operation, "phase": "ready"}
+            if self.filePitchAvailable:
+                result.update(pitch_mode=self._file.pitch.mode, pitch_tenths=self._file.pitch.tenths)
+            self._on_file_conversion_event(result)
         elif operation == "play_file":
             self._on_file_conversion_event({"operation": operation, "phase": "stopped"})
 
@@ -828,22 +841,28 @@ class StudioBridge(QObject):
     @Property("QVariantMap", notify=changed)
     def fileConversion(self) -> dict:
         job = self._file
-        eligible = (job.voice_id, self._voice_id)
-        fallback = next((voice["id"] for voice in self.fileVoices), "")
-        voice_id = next((key for key in eligible if self._voice_usable(self._voices.get(key, {}), "file")), fallback)
+        voice_id = self._voice_id
         voice = self._voices.get(voice_id, {})
+        voice_usable = self._voice_usable(voice, "file")
         can_choose = bool(self._capabilities.get("file_conversion") and self.canSelectVoice)
         has_file = job.source is not None
-        can_convert = can_choose and has_file and bool(voice_id)
+        can_convert = can_choose and has_file and voice_usable
         can_play = can_choose and self._output >= 0
+        pitch_label = ""
+        if job.result_pitch is not None:
+            if job.result_pitch.mode == "auto":
+                pitch_label = tr("自动音高")
+            else:
+                pitch_label = tr("手动音高 {shift} 半音").format(shift=f"{job.result_pitch.tenths / 10:+.1f}")
         return {
             "fileName": job.source.name if job.source else "",
             "suggestedName": f"{job.source.stem}-变声.wav" if job.source else "",
             "voiceId": voice_id, "voiceName": voice.get("name", ""),
+            "voiceUnavailable": bool(voice_id and not voice_usable),
             "phase": job.phase, "progress": job.progress, "playing": job.playing,
             "error": job.error, "savedName": job.saved_name, "stopping": job.stopping,
             "busy": bool(job.operation), "operation": job.operation, "hasResult": job.has_result,
-            "resultEngine": job.result_engine, "resultVoice": job.result_voice,
+            "resultEngine": job.result_engine, "resultVoice": job.result_voice, "resultPitch": pitch_label,
             "canChoose": can_choose,
             "canConvert": can_convert,
             "canPlayOriginal": can_play and has_file,
@@ -881,6 +900,31 @@ class StudioBridge(QObject):
 
     @Property(str, notify=changed)
     def fileCompute(self) -> str: return self._compute_device("file")
+
+    @Property(bool, notify=changed)
+    def filePitchAvailable(self) -> bool:
+        return self._capabilities.get("file_conversion") is True and self.fileCompute == "gpu"
+
+    @Property(str, notify=changed)
+    def filePitchMode(self) -> str: return self._file.pitch.mode
+
+    @Property(int, notify=changed)
+    def filePitchTenths(self) -> int: return self._file.pitch.tenths
+
+    @Slot(str)
+    def setFilePitchMode(self, mode: str) -> None:
+        if self.filePitchAvailable and self.canSelectVoice and mode in ("auto", "manual"):
+            pitch = FilePitch(mode, self._file.pitch.tenths)
+            if self._file.pitch != pitch:
+                self._file.pitch = pitch
+                self.changed.emit()
+
+    @Slot(int)
+    def setFilePitchTenths(self, tenths: int) -> None:
+        if (self.filePitchAvailable and self.canSelectVoice and self._file.pitch.mode == "manual"
+                and type(tenths) is int and -240 <= tenths <= 240 and tenths != self._file.pitch.tenths):
+            self._file.pitch = FilePitch("manual", tenths)
+            self.changed.emit()
 
     @Property(str, notify=changed)
     def liveComputeNotice(self) -> str: return self._compute_notice("live")
@@ -1005,11 +1049,8 @@ class StudioBridge(QObject):
 
     @Property("QVariantList", notify=voicesChanged)
     def voices(self) -> list[dict]:
-        return [{**voice, "live": self._voice_usable(voice, "live")} for voice in self._voices.values()]
-
-    @Property("QVariantList", notify=voicesChanged)
-    def fileVoices(self) -> list[dict]:
-        return [voice for voice in self._voices.values() if self._voice_usable(voice, "file")]
+        return [{**voice, "live": self._voice_usable(voice, "live"), "file": self._voice_usable(voice, "file"),
+                 "selectable": self._voice_selectable(voice)} for voice in self._voices.values()]
 
     @Property(str, notify=changed)
     def voiceId(self) -> str: return self._voice_id
@@ -1068,9 +1109,9 @@ class StudioBridge(QObject):
 
     @Slot(str)
     def setVoice(self, voice_id: str) -> None:
-        if (self.canSelectVoice and self._voice_usable(self._voices.get(voice_id, {}), "live")
+        if (self.canSelectVoice and self._voice_selectable(self._voices.get(voice_id, {}))
                 and voice_id != self._voice_id):
-            self._voice_id = voice_id
+            self._update_voice_selection(voice_id)
             self._save_timer.start()
             self.changed.emit()
 
@@ -1084,24 +1125,16 @@ class StudioBridge(QObject):
             self._file.reset_result()
             self.changed.emit()
 
-    @Slot(str)
-    def setFileConversionVoice(self, voice_id: str) -> None:
-        if (self.fileConversion["canChoose"] and self._voice_usable(self._voices.get(voice_id, {}), "file")
-                and voice_id != self.fileConversion["voiceId"]):
-            self._file.voice_id = voice_id
-            self._file.reset_result()
-            self.changed.emit()
-
-    @Slot(str)
-    def startFileConversion(self, voice_id: str) -> None:
-        if not self.fileConversion["canConvert"] or not self._voice_usable(self._voices.get(voice_id, {}), "file"):
+    @Slot()
+    def startFileConversion(self) -> None:
+        if not self.fileConversion["canConvert"]:
             return
-        args = {"path": str(self._file.source), "voice_id": voice_id, "compute_device": self.fileCompute}
+        args = {"path": str(self._file.source), "voice_id": self._voice_id, "compute_device": self.fileCompute}
+        if self.filePitchAvailable:
+            pitch = self._file.pitch
+            args.update(pitch_mode=pitch.mode, pitch_tenths=pitch.tenths if pitch.mode == "manual" else 0)
         if not self.preview and not self._command("convert_file", args):
             return
-        if voice_id != self.fileConversion["voiceId"]:
-            self._file.reset_result()
-        self._file.voice_id = voice_id
         self._file.begin("convert_file")
         self.changed.emit()
         if self.preview:

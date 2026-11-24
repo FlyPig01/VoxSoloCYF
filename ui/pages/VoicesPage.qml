@@ -17,7 +17,7 @@ Item {
         PageHeader {
             Layout.fillWidth: true
             title: qsTr("音色库")
-            subtitle: qsTr("选择实时音色，或导入参考录音供音频变声使用。")
+            subtitle: qsTr("选择实时和音频变声使用的音色。")
             StudioButton {
                 objectName: "importVoice"
                 visible: page.canImport
@@ -114,7 +114,7 @@ Item {
                             }
                             StudioButton {
                                 objectName: "voiceSelect-" + voiceCard.modelData.id
-                                visible: voiceCard.modelData.live && !voiceCard.selected
+                                visible: voiceCard.modelData.selectable && !voiceCard.selected
                                 enabled: page.vm.canSelectVoice
                                 compact: true
                                 text: qsTr("使用")

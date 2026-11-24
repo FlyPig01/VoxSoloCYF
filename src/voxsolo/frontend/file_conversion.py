@@ -1,7 +1,9 @@
 """Frontend state for the audio file currently selected for voice conversion."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from voxsolo.shared.file_pitch import FilePitch
 
 
 FILE_OPERATIONS = frozenset({"convert_file", "play_file", "export_file"})
@@ -10,7 +12,7 @@ FILE_OPERATIONS = frozenset({"convert_file", "play_file", "export_file"})
 @dataclass
 class FileConversion:
     source: Path | None = None
-    voice_id: str = ""
+    pitch: FilePitch = field(default_factory=FilePitch)
     phase: str = "empty"
     operation: str = ""
     progress: float = 0.0
@@ -21,6 +23,7 @@ class FileConversion:
     has_result: bool = False
     result_engine: str = ""
     result_voice: str = ""
+    result_pitch: FilePitch | None = None
 
     def reset_result(self) -> None:
         self.phase = "selected" if self.source else "empty"
@@ -29,6 +32,7 @@ class FileConversion:
         self.saved_name = ""
         self.has_result = False
         self.result_engine = self.result_voice = ""
+        self.result_pitch = None
 
     def begin(self, operation: str, *, playing: str = "") -> None:
         self.operation = operation

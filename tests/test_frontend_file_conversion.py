@@ -40,7 +40,7 @@ class FileConversionBridgeTests(unittest.TestCase):
         self.bridge._on_message({"event": "status", "data": {"state": state, "operation": operation}})
 
     def convert(self):
-        self.bridge.startFileConversion("ssb0009")
+        self.bridge.startFileConversion()
         self.status("preparing", "convert_file")
         self.event("convert_file", "ready")
         self.status("idle")
@@ -49,9 +49,10 @@ class FileConversionBridgeTests(unittest.TestCase):
         self.bridge._input, self.bridge._output, self.bridge._cable = -1, -1, None
         self.assertTrue(self.bridge.fileConversion["canConvert"])
         self.assertFalse(self.bridge.fileConversion["canPlayOriginal"])
-        self.bridge.startFileConversion("ssb0009")
+        self.bridge.startFileConversion()
         self.bridge._command.assert_called_once_with("convert_file", {
             "path": str(self.source), "voice_id": "ssb0009", "compute_device": "gpu",
+            "pitch_mode": "auto", "pitch_tenths": 0,
         })
         self.status("preparing", "convert_file")
         self.event("convert_file", "loading", progress=0.75)
@@ -75,8 +76,31 @@ class FileConversionBridgeTests(unittest.TestCase):
         self.assertEqual(self.bridge._settings_store.read()["file_compute"], "cpu")
         self.assertEqual(self.bridge._settings_store.read()["live_compute"], "gpu")
 
+    def test_file_pitch_is_sent_only_to_base_and_result_keeps_its_settings(self):
+        self.assertTrue(self.bridge.filePitchAvailable)
+        self.assertEqual(self.bridge.filePitchMode, "auto")
+        self.bridge.setFilePitchMode("manual")
+        self.bridge.setFilePitchTenths(89)
+        self.bridge.setFilePitchTenths(241)
+        self.assertEqual(self.bridge.filePitchTenths, 89)
+        self.bridge.startFileConversion()
+        self.assertEqual(self.bridge._command.call_args.args[1]["pitch_tenths"], 89)
+        self.assertEqual(self.bridge._command.call_args.args[1]["pitch_mode"], "manual")
+        self.bridge.setFilePitchTenths(-24)
+        self.assertEqual(self.bridge.filePitchTenths, 89)
+        self.status("preparing", "convert_file")
+        self.event("convert_file", "ready", pitch_mode="manual", pitch_tenths=89)
+        self.status("idle")
+        self.bridge.setFilePitchTenths(-24)
+        self.assertEqual(self.bridge.fileConversion["resultPitch"], "手动音高 +8.9 半音")
+        self.bridge.setFileCompute("cpu")
+        self.assertFalse(self.bridge.filePitchAvailable)
+        self.bridge.startFileConversion()
+        self.assertNotIn("pitch_mode", self.bridge._command.call_args.args[1])
+        self.assertNotIn("pitch_tenths", self.bridge._command.call_args.args[1])
+
     def test_cancellation_latches_until_worker_finishes(self):
-        self.bridge.startFileConversion("ssb0009")
+        self.bridge.startFileConversion()
         self.assertFalse(self.bridge.canStart)
         self.bridge.cancelFileConversion()
         self.bridge.cancelFileConversion()
@@ -102,11 +126,36 @@ class FileConversionBridgeTests(unittest.TestCase):
         self.status("idle")
         self.assertEqual(self.bridge.fileConversion["savedName"], target.name)
 
-        self.bridge.setFileConversionVoice("v2")
+        self.bridge.setVoice("v2")
         self.assertEqual(self.bridge.fileConversion["phase"], "selected")
         self.assertEqual(self.bridge.fileConversion["voiceName"], "音色 B")
         self.assertEqual(self.bridge.fileConversion["savedName"], "")
         self.assertFalse(self.bridge.fileConversion["canExport"])
+        self.bridge.startFileConversion()
+        self.assertEqual(self.bridge._command.call_args.args[1]["voice_id"], "v2")
+
+    def test_unavailable_shared_voice_blocks_file_without_switching_voices(self):
+        self.bridge._restore_voices({"voices": [
+            {"id": "ssb0009", "name": "音色 A", "cpu": True, "gpu": True},
+            {"id": "v2", "name": "音色 B", "cpu": False, "gpu": True},
+        ]})
+        self.bridge.setVoice("v2")
+        self.bridge.setLiveCompute("cpu")
+        self.bridge.setFileCompute("cpu")
+        self.assertEqual(self.bridge.voiceId, "v2")
+        self.assertEqual(self.bridge.fileConversion["voiceId"], "v2")
+        self.assertEqual(self.bridge.fileConversion["voiceName"], "音色 B")
+        self.assertTrue(self.bridge.fileConversion["voiceUnavailable"])
+        self.assertFalse(self.bridge.canStart)
+        self.assertFalse(self.bridge.fileConversion["canConvert"])
+        self.bridge.startFileConversion()
+        self.bridge._command.assert_not_called()
+
+        self.bridge.setFileCompute("gpu")
+        self.assertFalse(self.bridge.fileConversion["voiceUnavailable"])
+        self.assertTrue(self.bridge.fileConversion["canConvert"])
+        self.bridge.startFileConversion()
+        self.assertEqual(self.bridge._command.call_args.args[1]["voice_id"], "v2")
 
     def test_playback_goes_to_the_physical_output_and_clears_on_disconnect(self):
         self.convert()
@@ -122,7 +171,7 @@ class FileConversionBridgeTests(unittest.TestCase):
         self.assertFalse(self.bridge.fileConversion["canExport"])
 
     def test_rejected_command_releases_start_controls(self):
-        self.bridge.startFileConversion("ssb0009")
+        self.bridge.startFileConversion()
         self.bridge._pending[1] = ("convert_file", 0)
         self.bridge._on_message({"id": 1, "ok": False, "error": "请检查音色。"})
         self.assertEqual(self.bridge.fileConversion["phase"], "error")
@@ -146,7 +195,7 @@ class FileConversionBridgeTests(unittest.TestCase):
 
     def test_cancelled_conversion_retry_retains_previous_conversion(self):
         self.convert()
-        self.bridge.startFileConversion("ssb0009")
+        self.bridge.startFileConversion()
         self.status("preparing", "convert_file")
         self.bridge.cancelFileConversion()
         self.bridge._command.assert_called_with("stop")
@@ -157,7 +206,7 @@ class FileConversionBridgeTests(unittest.TestCase):
 
     def test_failed_conversion_retry_preserves_prior_result_for_same_file_and_voice(self):
         self.convert()
-        self.bridge.startFileConversion("ssb0009")
+        self.bridge.startFileConversion()
         self.status("preparing", "convert_file")
         self.event("convert_file", "error", error="音频读取失败。")
         self.status("error")

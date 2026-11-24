@@ -10,6 +10,7 @@ import numpy as np
 from voxsolo.backend.main import Worker
 from voxsolo.backend.reference_voices import Voice
 from voxsolo.backend.session.file_conversion import ConvertedAudio
+from voxsolo.shared.file_pitch import FilePitch
 
 
 RATE = 48_000
@@ -51,7 +52,10 @@ class FileVoiceRouteTests(TestCase):
         self.assertEqual(reference, self.voice.reference)
         self.assertIs(cancel, self.worker.cancelled)
         self.assertTrue(callable(progress))
+        self.assertEqual(file_engine.convert.call_args.kwargs, {"pitch": FilePitch()})
         self.assertEqual(self.worker.file_event.call_args.args, ("convert_file", "ready"))
+        self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_mode"], "auto")
+        self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_tenths"], 0)
         self.assertEqual(self.worker.converted_audio.duration_seconds, self.audio.duration_seconds)
         self.assertLessEqual(float(np.max(np.abs(self.worker.converted_audio.pcm))), 0.990001)
         self.assertFalse(self.worker.converted_audio.pcm.flags.writeable)
@@ -73,9 +77,27 @@ class FileVoiceRouteTests(TestCase):
         self.worker.file_engine = Mock()
         self.worker.file_engine.warmup.return_value = False
         with patch("voxsolo.backend.session.file_conversion.read_source_audio", return_value=self.audio):
-            self.worker.convert_file(self.args)
+            self.worker.convert_file({**self.args, "pitch_mode": "manual", "pitch_tenths": 34})
         self.assertIs(self.worker.converted_audio, self.audio)
         self.assertEqual(self.worker.file_event.call_args.args, ("convert_file", "cancelled"))
+
+    def test_manual_file_pitch_reaches_gpu_and_is_reported_on_success(self):
+        file_engine = Mock()
+        file_engine.convert.return_value = self.audio.pcm.copy()
+        self.worker.file_engine = file_engine
+        args = {**self.args, "pitch_mode": "manual", "pitch_tenths": -47}
+        with patch("voxsolo.backend.session.file_conversion.read_source_audio", return_value=self.audio):
+            self.worker.convert_file(args)
+        self.assertEqual(file_engine.convert.call_args.kwargs, {"pitch": FilePitch("manual", -47)})
+        self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_mode"], "manual")
+        self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_tenths"], -47)
+
+    def test_invalid_file_pitch_is_rejected_before_file_read(self):
+        with patch("voxsolo.backend.session.file_conversion.read_source_audio") as read:
+            args = {**self.args, "pitch_mode": "manual", "pitch_tenths": 241}
+            with self.assertRaisesRegex(ValueError, "0.1 半音"):
+                self.worker.convert_file(args)
+        read.assert_not_called()
 
     def test_obsolete_raw_commands_cannot_open_the_microphone(self):
         with self.assertRaisesRegex(ValueError, "仅支持变声"):
@@ -98,8 +120,10 @@ class FileVoiceRouteTests(TestCase):
             patch("voxsolo.backend.session.file_conversion.read_source_audio", return_value=self.audio),
             patch("voxsolo.backend.engines.meanvc2_file.MeanVcFileEngine", return_value=cpu_engine),
         ):
-            self.worker.convert_file(self.args)
+            self.worker.convert_file({**self.args, "pitch_mode": "manual", "pitch_tenths": 34})
         self.assertEqual(cpu_engine.convert.call_args.args[2], speaker)
+        self.assertEqual(cpu_engine.convert.call_args.kwargs, {})
         self.assertEqual(self.worker.file_event.call_args.kwargs["engine"], "CPU · MeanVC 2")
+        self.assertNotIn("pitch_mode", self.worker.file_event.call_args.kwargs)
         events = [entry.args[0]["event"] for entry in self.worker.send.call_args_list]
         self.assertIn("compute_fallback", events)
