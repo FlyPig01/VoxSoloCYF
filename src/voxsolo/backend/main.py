@@ -265,7 +265,9 @@ class Worker:
                 if speaker is None:
                     return None
                 self.live_engine = MeanVcEngine(
-                    MeanVcPaths.for_app(self.root, model="120ms", fast_encoder=True), speaker, device="cpu",
+                    MeanVcPaths.for_app(self.root, model="120ms"), speaker, device="cpu",
+                    # A single 120 ms synthesis block cannot satisfy this threshold.
+                    output_prime_ms=150,
                 )
             self.live_voice = voice
             self.live_device = device

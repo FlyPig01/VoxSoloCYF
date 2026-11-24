@@ -8,6 +8,8 @@ from threading import Event
 
 import numpy as np
 
+from .tiny_output_protection import TinyOutputProtection
+
 RATE = 48000
 FEATURE_RATE = 16000
 FRAME_MS = 20
@@ -246,6 +248,8 @@ class _TinyStream:
         self.source_window = torch.zeros(FEATURE_RATE * (ENCODER_HISTORY_MS + OVERLAP_MS + SEARCH_MS + BLOCK_MS
                                                          + RIGHT_MS) // 1000, device=self.device)
         self.previous_input = np.zeros(RATE * 2 * FRAME_MS // 1000, dtype=np.float32)
+        self.source_history = np.zeros(RATE * (OVERLAP_MS + SEARCH_MS + RIGHT_MS) // 1000, dtype=np.float32)
+        self.output_protection = TinyOutputProtection(RATE)
         self.previous_output = torch.zeros(self.overlap_frames, device=self.device)
         self.overlap_weights = torch.ones((1, 1, self.overlap_frames), device=self.device)
         self.fade_in = torch.sin(0.5 * np.pi * torch.linspace(0, 1, self.overlap_frames, device=self.device)).square()
@@ -283,6 +287,8 @@ class _TinyStream:
     def reset(self):
         self.source_window.zero_()
         self.previous_input.fill(0)
+        self.source_history.fill(0)
+        self.output_protection.reset()
         self.previous_output.zero_()
 
     def process(self, samples):
@@ -319,4 +325,9 @@ class _TinyStream:
         output = output[offset:]
         output[:self.overlap_frames].mul_(self.fade_in).add_(self.previous_output * self.fade_out)
         self.previous_output.copy_(output[self.frames:self.frames + self.overlap_frames])
-        return output[:self.frames].cpu().numpy()
+
+        # The synthesized window starts in the preceding input block. Align
+        # the speech detector to the samples selected by the same SOLA offset.
+        source = np.concatenate((self.source_history, samples))
+        self.source_history[:] = source[-len(self.source_history):]
+        return self.output_protection.process(source[offset:offset + self.frames], output[:self.frames].cpu().numpy())

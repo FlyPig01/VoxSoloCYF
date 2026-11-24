@@ -179,12 +179,15 @@ class MeanVcEngine:
     output_prime_ms = 50
     output_capacity_ms = 400
 
-    def __init__(self, paths: MeanVcPaths, speaker: Path, *, device: str = "cpu"):
+    def __init__(self, paths: MeanVcPaths, speaker: Path, *, device: str = "cpu",
+                 output_prime_ms: int | None = None):
         if device not in ("cpu", "cuda"):
             raise ValueError("MeanVC 2 设备必须为 CPU 或 CUDA。")
         self.paths = paths
         self.block_ms = int(paths.model.removesuffix("ms"))
         self.output_hold_ms = 0
+        if output_prime_ms is not None:
+            self.output_prime_ms = output_prime_ms
         if paths.fast_encoder:
             self.block_ms = 20
             self.output_hold_ms = 70
