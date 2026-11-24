@@ -47,15 +47,17 @@ def main() -> int:
             break
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
-    from PySide6.QtCore import Qt, QTimer, QUrl
-    from PySide6.QtGui import QFont, QFontDatabase, QIcon
+    from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
+    from PySide6.QtGui import QCursor, QFont, QFontDatabase, QIcon, QWindow
     from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
     from voxsolo.frontend.bridge import StudioBridge
     from voxsolo.frontend.strings import tr
     from voxsolo.frontend.windows import LocalInstance
 
     application = QApplication([sys.argv[0]])
+    QQuickWindow.setDefaultAlphaBuffer(True)
     application.setApplicationName("VoxSoloCYF")
     application.setOrganizationName("VoxSoloCYF")
     available_fonts = {family.casefold(): family for family in QFontDatabase.families()}
@@ -105,21 +107,79 @@ def main() -> int:
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("studio", bridge)
     engine.addImportPath(str(root / "ui"))
-    engine.load(QUrl.fromLocalFile(str(root / "ui" / "Main.qml")))
-    if not engine.rootObjects():
+
+    def load_window(name):
+        path = root / "ui" / name
+        before = len(engine.rootObjects())
+        engine.load(QUrl.fromLocalFile(str(path)))
+        objects = engine.rootObjects()
+        if len(objects) > before:
+            return objects[-1]
+        log.error("QML load failed: %s", path)
         if sys.stderr is not None:
-            print("QML load failed: " + str(root / "ui" / "Main.qml"), file=sys.stderr)
+            print("QML load failed: " + str(path), file=sys.stderr)
+        return None
+
+    window = load_window("Main.qml")
+    if window is None:
         return 2
-    window = engine.rootObjects()[0]
+    engine.setInitialProperties({"appBridge": bridge})
+    startup_window = load_window("StartupWindow.qml")
+    if startup_window is None:
+        return 2
+    engine.setInitialProperties({})
     log.info("Window loaded in %.0f ms", (monotonic() - started) * 1000)
 
+    handoff_timer = QTimer(application)
+    handoff_timer.setSingleShot(True)
+    first_frame_pending = False
+
+    def dismiss_startup():
+        handoff_timer.stop()
+        startup_window.hide()
+
+    handoff_timer.timeout.connect(dismiss_startup)
+
+    def on_main_first_frame():
+        nonlocal first_frame_pending
+        if not first_frame_pending:
+            return
+        first_frame_pending = False
+        window.frameSwapped.disconnect(on_main_first_frame)
+        dismiss_startup()
+        log.info("Main window rendered in %.0f ms", (monotonic() - started) * 1000)
+
+    def show_ready_window():
+        nonlocal first_frame_pending
+        visibility = startup_window.visibility()
+        if visibility == QWindow.Visibility.Hidden:
+            return
+        if visibility == QWindow.Visibility.Minimized:
+            window.showMinimized()
+            dismiss_startup()
+            return
+        window.frameSwapped.connect(on_main_first_frame, Qt.ConnectionType.QueuedConnection)
+        first_frame_pending = True
+        handoff_timer.start(1000)
+        window.show()
+
     def show_window():
-        window.showNormal()
-        window.raise_()
-        window.requestActivate()
+        target = window if bridge.startupReady else startup_window
+        target.showNormal()
+        target.raise_()
+        target.requestActivate()
+
+    def hide_window():
+        if bridge.startupReady:
+            window.hide()
+        dismiss_startup()
+
+    def disable_close_to_tray():
+        window.setProperty("closeToTray", False)
+        startup_window.setProperty("closeToTray", False)
 
     def exit_application():
-        window.setProperty("closeToTray", False)
+        disable_close_to_tray()
         application.quit()
 
     if instance is not None:
@@ -149,10 +209,11 @@ def main() -> int:
             stop.setEnabled(bridge.startupReady and bridge.canStop)
 
         bridge.changed.connect(update_tray)
-        bridge.trayRequested.connect(window.hide)
+        bridge.trayRequested.connect(hide_window)
         bridge.enable_tray()
         window.setProperty("closeToTray", True)
-        application.commitDataRequest.connect(lambda _manager: window.setProperty("closeToTray", False))
+        startup_window.setProperty("closeToTray", True)
+        application.commitDataRequest.connect(disable_close_to_tray)
         tray.activated.connect(lambda reason: show_window() if reason in (
             QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
         tray.show()
@@ -161,19 +222,26 @@ def main() -> int:
         def exit_when_checked():
             if bridge.state == "error":
                 application.exit(7)
-            elif bridge.connected and bridge.state == "idle":
+            elif bridge.startupReady and bridge.connected and bridge.state == "idle":
+                window.create()
+                if window.grabWindow().isNull():
+                    log.error("Release check could not render the main window")
+                    application.exit(3)
+                    return
                 log.info("Release check passed in %.0f ms", (monotonic() - started) * 1000)
                 application.quit()
 
         bridge.changed.connect(exit_when_checked)
         QTimer.singleShot(55000, lambda: application.exit(8))
+    else:
+        bridge.startupReadyChanged.connect(show_ready_window)
 
     def capture_or_exit() -> None:
         if args.screenshot:
             target = args.screenshot.resolve()
             target.parent.mkdir(parents=True, exist_ok=True)
-            window = engine.rootObjects()[0]
-            if not window.grabWindow().save(str(target)):
+            visible_window = window if bridge.startupReady else startup_window
+            if not visible_window.grabWindow().save(str(target)):
                 if sys.stderr is not None:
                     print("Screenshot failed: " + str(target), file=sys.stderr)
                 application.exit(3)
@@ -187,7 +255,16 @@ def main() -> int:
 
     if args.smoke_ui or args.screenshot:
         QTimer.singleShot(850, capture_or_exit)
-    if not args.preview_ui and not args.smoke_ui:
+    if bridge.startupReady:
+        window.show()
+    elif not args.release_check:
+        screen = application.screenAt(QCursor.pos()) or application.primaryScreen()
+        if screen is not None:
+            startup_window.setScreen(screen)
+            center = screen.availableGeometry().center()
+            startup_window.setPosition(center - QPoint(startup_window.width() // 2, startup_window.height() // 2))
+        startup_window.show()
+    if not bridge.startupReady:
         QTimer.singleShot(200, bridge.launch)
     return application.exec()
 

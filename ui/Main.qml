@@ -14,7 +14,7 @@ ApplicationWindow {
     height: 790
     minimumWidth: 1000
     minimumHeight: 700
-    visible: true
+    visible: false
     title: qsTr("VoxSoloCYF")
     color: T.Theme.background
     font.family: T.Theme.fontFamily
@@ -207,112 +207,6 @@ ApplicationWindow {
             Rectangle { width: 5; height: 5; radius: 3; color: window.appBridge.state === "error" ? T.Theme.danger : window.running ? T.Theme.accent : T.Theme.muted }
             Text { text: window.appBridge.message; color: window.appBridge.state === "error" ? T.Theme.danger : T.Theme.secondary; font.pixelSize: T.Theme.fontCaption; Layout.fillWidth: true; elide: Text.ElideRight }
             Text { text: window.running ? qsTr("麦克风已开启") : ""; color: T.Theme.accent; font.pixelSize: T.Theme.fontCaption }
-        }
-    }
-
-    FocusScope {
-        id: startupCurtain
-        objectName: "startupCurtain"
-        z: 1000
-        anchors.fill: parent
-        visible: !window.startupReady || dismissing
-        enabled: visible
-        focus: visible
-        activeFocusOnTab: true
-        property bool dismissing: false
-        property bool observedReady: window.startupReady
-        opacity: window.startupReady ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-        Keys.onPressed: function(event) { event.accepted = true; }
-
-        onVisibleChanged: if (visible) forceActiveFocus()
-
-        Connections {
-            target: window.appBridge
-            function onStartupReadyChanged() {
-                if (window.startupReady && !startupCurtain.observedReady) {
-                    startupCurtain.dismissing = true;
-                    dismissTimer.start();
-                } else if (!window.startupReady) {
-                    startupCurtain.dismissing = false;
-                    dismissTimer.stop();
-                }
-                startupCurtain.observedReady = window.startupReady;
-            }
-        }
-
-        Timer {
-            id: dismissTimer
-            interval: 280
-            onTriggered: startupCurtain.dismissing = false
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            color: T.Theme.background
-
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.AllButtons
-                hoverEnabled: true
-                onPressed: function(mouse) { mouse.accepted = true; }
-                onClicked: function(mouse) { mouse.accepted = true; }
-                onWheel: function(wheel) { wheel.accepted = true; }
-            }
-        }
-
-        ColumnLayout {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 48, 360)
-            spacing: 9
-
-            Item {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 190
-                Layout.preferredHeight: 190
-                VoiceWave {
-                    anchors.centerIn: parent
-                    width: 190
-                    height: 190
-                    waveState: "preparing"
-                    motionEnabled: startupCurtain.visible && window.visibility !== Window.Minimized
-                }
-                Image {
-                    anchors.centerIn: parent
-                    width: 66
-                    height: 66
-                    source: "assets/app-icon.svg"
-                    sourceSize.width: 132
-                    sourceSize.height: 132
-                    fillMode: Image.PreserveAspectFit
-                }
-            }
-            Text {
-                Layout.fillWidth: true
-                text: qsTr("正在打开 VoxSoloCYF")
-                horizontalAlignment: Text.AlignHCenter
-                color: T.Theme.text
-                font.pixelSize: T.Theme.fontSection
-                font.weight: Font.DemiBold
-            }
-            Text {
-                objectName: "startupStatus"
-                Layout.fillWidth: true
-                text: window.appBridge.startupError.length > 0
-                      ? window.appBridge.startupError : window.appBridge.startupMessage
-                horizontalAlignment: Text.AlignHCenter
-                color: window.appBridge.startupError.length > 0 ? T.Theme.danger : T.Theme.secondary
-                font.pixelSize: T.Theme.fontBody
-                wrapMode: Text.Wrap
-            }
-            StudioButton {
-                Layout.alignment: Qt.AlignHCenter
-                visible: window.appBridge.startupError.length > 0
-                text: qsTr("重试")
-                iconName: "retry"
-                tone: "primary"
-                onClicked: window.appBridge.retry()
-            }
         }
     }
 }
