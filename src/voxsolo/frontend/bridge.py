@@ -101,6 +101,7 @@ class StudioBridge(QObject):
         self._output = -1
         self._monitor = self._settings.get("monitor") is True or self._settings.get("mode") == "headphones"
         self._state_machine = UiStateMachine(UiState.IDLE if preview else UiState.LOADING)
+        self._sentence_status = ""
         self._message = tr("就绪") if preview else tr("正在连接声音引擎…")
         self._startup_complete = preview
         self._startup_error = ""
@@ -537,6 +538,7 @@ class StudioBridge(QObject):
                     self._action_started_at = 0.0
                     self._action_name = ""
                 if self._state != "running":
+                    self._sentence_status = ""
                     self._input_level = self._output_level = 0.0
                     self.levelsChanged.emit()
                 self.changed.emit()
@@ -544,6 +546,15 @@ class StudioBridge(QObject):
                 self._input_level = self._level(data.get("input", 0))
                 self._output_level = self._level(data.get("output", 0))
                 self.levelsChanged.emit()
+            elif event == "sentence":
+                if self._state == "running":
+                    if data.get("phase") == "warning":
+                        self._show_toast(tr("转换队列已满，最早一句被丢弃。"))
+                    elif data.get("phase") == "failed":
+                        self._show_toast(tr("这一句转换失败。"))
+                    else:
+                        self._sentence_status = self._sentence_text(data)
+                        self.changed.emit()
             elif event == "stats":
                 self._stats = data
                 self.statsChanged.emit()
@@ -761,6 +772,21 @@ class StudioBridge(QObject):
             self._on_file_conversion_event({"operation": operation, "phase": "stopped"})
 
     @staticmethod
+    def _sentence_text(data: dict) -> str:
+        phase = data.get("phase")
+        pending = data.get("pending", 0)
+        queue = tr(" · 队列 %1").replace("%1", str(pending)) if pending else ""
+        if phase == "waiting":
+            return tr("等待说话") + queue
+        if phase == "queued":
+            return tr("待转换 %1 句").replace("%1", str(pending or 1))
+        if phase == "converting":
+            return tr("GPU 转换中") + queue
+        if phase == "playing":
+            return tr("正在播出") + queue
+        return ""
+
+    @staticmethod
     def _level(value: object) -> float:
         try:
             return max(0.0, min(1.0, float(value)))
@@ -831,7 +857,7 @@ class StudioBridge(QObject):
         if self.routePhase == "starting":
             return self._message
         if self.routePhase == "active":
-            return tr("变声输出中")
+            return self._sentence_status or tr("变声输出中")
         return tr("已停止输出")
 
     @Property(bool, notify=changed)
@@ -1341,6 +1367,7 @@ class StudioBridge(QObject):
             return
         self._state = "preparing"
         self._busy_operation = "start"
+        self._sentence_status = ""
         self._message = tr("正在准备变声")
         self._action_started_at = monotonic()
         self._action_name = "start"
@@ -1356,6 +1383,7 @@ class StudioBridge(QObject):
             return
         next_state = "cancelling" if self._state == "preparing" else "stopping"
         self._state = next_state
+        self._sentence_status = ""
         self._message = tr("正在停止输出")
         self._action_started_at = monotonic()
         self._action_name = next_state

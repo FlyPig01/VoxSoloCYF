@@ -17,18 +17,12 @@ if not (seed / "modules/flow_matching.py").is_file():
     seed = installed_runtime / "seed-vc"
 if not (mean / "run_rt.py").is_file():
     mean = installed_runtime / "meanvc2"
-datas = [
-    (str(seed / relative), str(Path("seed-vc") / Path(relative).parent))
-    for relative in (
-        "configs/presets/config_dit_mel_seed_uvit_xlsr_tiny.yml",
-        "configs/hifigan.yml",
-    )
-]
+datas = []
 seed_modules = seed / "modules"
 seed_sources = [seed_modules / f"{module}.py" for module in (
     "audio", "commons", "diffusion_transformer", "encodec", "flow_matching", "rmvpe", "wavenet",
 )]
-for module in ("bigvgan", "campplus", "hifigan"):
+for module in ("bigvgan", "campplus"):
     seed_sources.extend((seed_modules / module).rglob("*.py"))
 for root, folder, sources in (
     (seed, "seed-vc", seed_sources),
@@ -45,7 +39,7 @@ hiddenimports = [
     "voxsolo.backend.engines.seed_vc", "voxsolo.backend.engines.meanvc2",
     "voxsolo.backend.secure_pipe", "safetensors.torch",
     "modules.audio", "modules.bigvgan.bigvgan", "modules.campplus.DTDNN", "modules.rmvpe",
-    "modules.commons", "modules.flow_matching", "modules.hifigan.generator", "modules.hifigan.f0_predictor",
+    "modules.commons", "modules.flow_matching",
     "torchaudio.compliance.kaldi", "torchaudio.transforms", "x_transformers.x_transformers",
     "s3prl.upstream.wavlm.WavLM", "s3prl.upstream.wavlm.expert", "s3prl.upstream.interfaces",
 ]

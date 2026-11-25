@@ -636,6 +636,34 @@
 <context>
     <name>VoxSoloCYF</name>
     <message>
+        <source>等待说话</source>
+        <translation>Waiting for speech</translation>
+    </message>
+    <message>
+        <source>GPU 转换中</source>
+        <translation>GPU converting</translation>
+    </message>
+    <message>
+        <source>正在播出</source>
+        <translation>Playing out</translation>
+    </message>
+    <message>
+        <source> · 队列 %1</source>
+        <translation> · Queue %1</translation>
+    </message>
+    <message>
+        <source>待转换 %1 句</source>
+        <translation>Queued sentences: %1</translation>
+    </message>
+    <message>
+        <source>转换队列已满，最早一句被丢弃。</source>
+        <translation>Queue full. The oldest waiting sentence was dropped.</translation>
+    </message>
+    <message>
+        <source>这一句转换失败。</source>
+        <translation>This sentence could not be converted.</translation>
+    </message>
+    <message>
         <source>已切换到 CPU。选择 GPU 可重试。</source>
         <translation>Switched to CPU. Select GPU to try again.</translation>
     </message>

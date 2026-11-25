@@ -1,4 +1,4 @@
-"""Seed-VC v1 Base 44.1 kHz file conversion on NVIDIA CUDA."""
+"""Seed-VC v1 Base 44.1 kHz file and sentence conversion on NVIDIA CUDA."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,7 +20,8 @@ _CONTEXT_SECONDS = 30
 _ENCODER_OVERLAP_SECONDS = 5
 _SYNTHESIS_OVERLAP_FRAMES = 16
 _REFERENCE_SECONDS = 25
-_STEPS = 50
+_FILE_STEPS = 50
+_SENTENCE_STEPS = 30
 _GUIDANCE = 0.7
 _SEED = 42
 _F0_THRESHOLD = 0.03
@@ -43,7 +44,7 @@ class SeedVcPaths:
     def for_app(cls, root: Path):
         packaged = root / "models/base"
         weights = packaged / "seed-vc-v1-base"
-        speaker = packaged / "seed-vc-v1-tiny/campplus_cn_common.bin"
+        speaker = packaged / "seed-vc-v1-base/campplus_cn_common.bin"
         upstream = root / "worker/runtime/seed-vc"
         if getattr(sys, "frozen", False) or weights.is_dir():
             return cls(upstream, weights, weights / "whisper-small", speaker)
@@ -56,9 +57,11 @@ class SeedVcPaths:
         upstream = root / ".work/seed-vc-probe/upstream"
         if not (upstream / "modules/rmvpe.py").is_file():
             upstream = built / "worker/runtime/seed-vc"
-        speaker = root / ".work/seed-vc-v1-tiny/campplus_cn_common.bin"
+        speaker = root / ".work/seed-vc-v1-base/campplus_cn_common.bin"
         if not speaker.is_file():
-            speaker = built / "models/base/seed-vc-v1-tiny/campplus_cn_common.bin"
+            speaker = root / ".work/seed-vc-probe/upstream/campplus_cn_common.bin"
+        if not speaker.is_file():
+            speaker = built / "models/base/seed-vc-v1-base/campplus_cn_common.bin"
         if not speaker.is_file():
             speaker = built / "models/base/seed-vc-v2/funasr/campplus/campplus_cn_common.bin"
         return cls(upstream, weights, whisper, speaker)
@@ -180,12 +183,17 @@ def _infer_f0(torch, model, wave, cancel):
 
 
 class SeedVcEngine:
-    """Run the 50-step Base preset with automatic pitch alignment."""
+    """Run Base conversion with automatic pitch alignment by default."""
 
-    def __init__(self, paths: SeedVcPaths):
+    def __init__(self, paths: SeedVcPaths, *, sentence_mode: bool = False):
         self.paths = paths
+        self.sentence_mode = sentence_mode
         self._models: _BaseModels | None = None
         self.last_pitch_tenths: int | None = None
+
+    @property
+    def steps(self) -> int:
+        return _SENTENCE_STEPS if self.sentence_mode else _FILE_STEPS
 
     def warmup(self, cancel: Event) -> bool:
         if cancel.is_set():
@@ -196,6 +204,12 @@ class SeedVcEngine:
             except _Cancelled:
                 return False
         return not cancel.is_set()
+
+    def reset(self):
+        """No streaming state to clear; kept for the live engine interface."""
+
+    def restore_threads(self):
+        """Base conversion restores its own torch thread count."""
 
     def unload(self):
         if self._models is not None:
@@ -310,6 +324,8 @@ class SeedVcEngine:
             with torch.random.fork_rng(devices=[torch.cuda.current_device()]), torch.inference_mode():
                 result = self._render(torch, model_pcm, target, pitch, cancel, report)
         except _Cancelled:
+            # Cancellation can skip the CPU copy that normally waits for CUDA work.
+            torch.cuda.current_stream().synchronize()
             return None
         finally:
             torch.set_num_threads(threads)
@@ -396,7 +412,7 @@ class SeedVcEngine:
             lengths = torch.tensor([context.shape[1]], device="cuda")
             with torch.autocast(device_type="cuda", dtype=torch.float16):
                 mel = models.cfm.inference(
-                    context, lengths, prompt_mel, style, None, n_timesteps=_STEPS, inference_cfg_rate=_GUIDANCE,
+                    context, lengths, prompt_mel, style, None, n_timesteps=self.steps, inference_cfg_rate=_GUIDANCE,
                 )
             _check_cancel(cancel)
             wave = models.vocoder(mel[:, :, prompt_frames:].float()).reshape(-1).float().cpu().numpy()

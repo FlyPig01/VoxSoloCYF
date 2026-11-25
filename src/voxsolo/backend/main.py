@@ -296,9 +296,9 @@ class Worker:
         if self.live_voice != voice or self.live_device != device:
             self.release_live_engine()
             if device == "gpu":
-                from voxsolo.backend.engines.seed_vc_tiny import SeedVcTinyEngine, SeedVcTinyPaths
+                from voxsolo.backend.engines.seed_vc import SeedVcEngine, SeedVcPaths
 
-                self.live_engine = SeedVcTinyEngine(SeedVcTinyPaths.for_app(self.root), voice.reference)
+                self.live_engine = SeedVcEngine(SeedVcPaths.for_app(self.root), sentence_mode=True)
             else:
                 speaker = self.cpu_speaker(voice)
                 if speaker is None:
@@ -310,7 +310,8 @@ class Worker:
                 )
             self.live_voice = voice
             self.live_device = device
-        with self.stage("warmup", "正在准备实时声音引擎", timeout=120):
+        message = "正在准备 GPU 按句引擎" if device == "gpu" else "正在准备实时声音引擎"
+        with self.stage("warmup", message, timeout=120):
             if not self.live_engine.warmup(self.cancelled):
                 self.live_engine.restore_threads()
                 return None
@@ -383,12 +384,19 @@ class Worker:
 
         if engine is None or self.cancelled.is_set():
             return
-        self.session = LiveSession(self.audio, engine, engine.block_ms, self.cancelled, self.emit)
+        sentence_mode = getattr(engine, "sentence_mode", False) is True
+        if sentence_mode:
+            from voxsolo.backend.session.sentence import SentenceSession
+
+            voice = self.get_voice(args.get("voice_id", DEFAULT_VOICE))
+            self.session = SentenceSession(self.audio, engine, voice.reference, self.cancelled, self.emit)
+        else:
+            self.session = LiveSession(self.audio, engine, engine.block_ms, self.cancelled, self.emit)
 
         def ready():
             if self.guard is not None:
                 self.guard.disarm()
-            self.status("running", "实时变声中")
+            self.status("running", "按句变声中" if sentence_mode else "实时变声中")
 
         try:
             with self.stage("audio_session", "正在启动音频设备"):
@@ -398,7 +406,9 @@ class Worker:
         finally:
             if self.guard is not None:
                 self.guard.disarm()
-            engine.restore_threads()
+            restore = getattr(engine, "restore_threads", None)
+            if callable(restore):
+                restore()
             self.session = None
 
     def warmup(self, args):

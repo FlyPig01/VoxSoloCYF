@@ -6,7 +6,7 @@ Run a staged build from the repository:
 .\packaging\build-voxsolo.ps1
 ~~~
 
-The build uses the existing Python 3.12 virtual environment. The worker stages Seed-VC v1 Base for GPU file conversion, Seed-VC v1 Tiny for GPU real-time conversion, and MeanVC 2 for both CPU routes. Base and Tiny share the CAMPPlus checkpoint in `models/base/seed-vc-v1-tiny/`. The two MeanVC 2 routes share the 120＋40 ms conversion model and Vocos, with 160 ms and 80 ms content encoders for file and real-time conversion respectively. The worker carries one CUDA-enabled PyTorch runtime, two AISHELL-3 references with their MeanVC 2 speaker embeddings, and the S3PRL WavLM modules used to extract speaker embeddings offline.
+The build uses the existing Python 3.12 virtual environment. The worker stages Seed-VC v1 Base with CAMPPlus for GPU sentence and file conversion, and MeanVC 2 for both CPU routes. The CPU routes use the 120＋40 ms model and the 160 ms content encoder. The worker carries one CUDA-enabled PyTorch runtime, two AISHELL-3 references with their MeanVC 2 speaker embeddings, and the S3PRL WavLM modules used to extract speaker embeddings offline.
 
 `locks/voice-models.json` pins the asset paths, SHA-256 hashes and upstream revisions. A rebuild can source model files and licenses from the current `dist/VoxSoloCYF` if their development inputs are absent. Each reused model must match the lock. The build can also reuse the shipped Seed-VC and MeanVC 2 source trees when their development checkouts are absent.
 

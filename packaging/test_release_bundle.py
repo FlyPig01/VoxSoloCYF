@@ -166,7 +166,7 @@ class ReleaseTransactions(unittest.TestCase):
         repo = self.root / "repo"
         stage = self.root / "candidate"
         files = (
-            "base/seed-vc-v1-tiny/hift.pt",
+            "base/seed-vc-v1-base/DiT_seed_v2_uvit_whisper_base_f0_44k_bigvgan_pruned_ft_ema_v2.pth",
             "base/seed-vc-v1-base/rmvpe.pt",
             "base/meanvc2/preprocess/ckpts/fastu2pp_80ms.pt",
             "base/meanvc2/preprocess/ckpts/fastu2pp_160ms.pt",
@@ -201,8 +201,8 @@ class ReleaseTransactions(unittest.TestCase):
         repo = self.root / "repo"
         stage = self.root / "candidate"
         installed = repo / "dist" / release.PRODUCT
-        destination = "base/seed-vc-v1-tiny/campplus_cn_common.bin"
-        legacy_destination = "base/seed-vc-v2/funasr/campplus/campplus_cn_common.bin"
+        destination = "base/seed-vc-v1-base/campplus_cn_common.bin"
+        legacy_destination = "base/seed-vc-v1-tiny/campplus_cn_common.bin"
         legacy = installed / "models" / legacy_destination
         legacy.parent.mkdir(parents=True)
         legacy.write_bytes(b"fixed speaker embedding")

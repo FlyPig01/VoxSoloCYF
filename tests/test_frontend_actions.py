@@ -122,6 +122,23 @@ class FrontendActionTests(unittest.TestCase):
         bridge._on_message({"event": "status", "data": {"state": "idle", "operation": ""}})
         self.assertEqual(bridge.routeStatus, "已停止输出")
 
+    def test_sentence_event_drives_live_status_line(self):
+        bridge = self.bridge
+        bridge._connected = True
+        bridge._state = "preparing"
+        bridge._state = "running"
+        bridge._busy_operation = "start"
+        bridge._on_message({"event": "sentence", "data": {"phase": "waiting", "pending": 0}})
+        self.assertEqual(bridge.routeStatus, "等待说话")
+        bridge._on_message({"event": "sentence", "data": {"phase": "converting", "pending": 2}})
+        self.assertEqual(bridge.routeStatus, "GPU 转换中 · 队列 2")
+        bridge._on_message({"event": "sentence", "data": {"phase": "warning", "pending": 3}})
+        bridge._on_message({"event": "sentence", "data": {"phase": "playing", "pending": 1}})
+        self.assertEqual(bridge.routeStatus, "正在播出 · 队列 1")
+        self.assertIn("最早一句被丢弃", bridge.toast)
+        bridge._on_message({"event": "status", "data": {"state": "idle", "operation": ""}})
+        self.assertEqual(bridge.routeStatus, "已停止输出")
+
     def test_virtual_microphone_test_and_install_do_not_open_real_mic(self):
         bridge = StudioBridge(Path(self.directory.name))
         self.addCleanup(bridge.deleteLater)

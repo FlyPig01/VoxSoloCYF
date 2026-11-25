@@ -7,47 +7,12 @@
   "mean_model": "120ms",
   "models": [
     {
-      "source": ".work/seed-vc-v1-tiny/DiT_uvit_tat_xlsr_ema.pth",
-      "destination": "base/seed-vc-v1-tiny/DiT_uvit_tat_xlsr_ema.pth",
-      "sha256": "c853ea578b409f625f961bcb15d5cff1f8ef9a75f3209ec21d9b7c73ab422e88",
-      "repository": "Plachta/Seed-VC",
-      "revision": "609dd03a0312184629d90659f56d72b3132fb696"
-    },
-    {
-      "source": ".work/seed-vc-v1-tiny/hift.pt",
-      "destination": "base/seed-vc-v1-tiny/hift.pt",
-      "sha256": "91e679b6ca1eff71187ffb4f3ab0444935594cdcc20a9bd12afad111ef8d6012",
-      "repository": "FunAudioLLM/CosyVoice-300M",
-      "revision": "e69b914e8c421dc736ba5fae1d9be55c4ec9f2ac"
-    },
-    {
-      "source": ".work/seed-vc-v1-tiny/xlsr/config.json",
-      "destination": "base/seed-vc-v1-tiny/xlsr/config.json",
-      "sha256": "0bffa0d0e98153e883b828d86491f3c6062cb563dc9d7a9cfd1790da30c286ac",
-      "repository": "facebook/wav2vec2-xls-r-300m",
-      "revision": "1a640f32ac3e39899438a2931f9924c02f080a54"
-    },
-    {
-      "source": ".work/seed-vc-v1-tiny/xlsr/preprocessor_config.json",
-      "destination": "base/seed-vc-v1-tiny/xlsr/preprocessor_config.json",
-      "sha256": "a2254a5b58f72cd4de3632f8eee64f3f098b7c1402128d2f419e7d00ae13e335",
-      "repository": "facebook/wav2vec2-xls-r-300m",
-      "revision": "1a640f32ac3e39899438a2931f9924c02f080a54"
-    },
-    {
-      "source": ".work/seed-vc-v1-tiny/xlsr/pytorch_model.bin",
-      "destination": "base/seed-vc-v1-tiny/xlsr/pytorch_model.bin",
-      "sha256": "d5e490574712ad0a6736923b9ed11d4cd51c78609c36205f704fc4e87b11d2e0",
-      "repository": "facebook/wav2vec2-xls-r-300m",
-      "revision": "1a640f32ac3e39899438a2931f9924c02f080a54"
-    },
-    {
       "source": ".work/seed-vc-probe/upstream/campplus_cn_common.bin",
-      "destination": "base/seed-vc-v1-tiny/campplus_cn_common.bin",
+      "destination": "base/seed-vc-v1-base/campplus_cn_common.bin",
       "sha256": "3388cf5fd3493c9ac9c69851d8e7a8badcfb4f3dc631020c4961371646d5ada8",
       "repository": "funasr/campplus",
       "revision": "e4b6ede7ce16997aff4ae69fbca1f0175e2afede",
-      "legacy_destination": "base/seed-vc-v2/funasr/campplus/campplus_cn_common.bin"
+      "legacy_destination": "base/seed-vc-v1-tiny/campplus_cn_common.bin"
     },
     {
       "source": ".work/seed-vc-v1-base/rmvpe.pt",

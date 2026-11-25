@@ -34,7 +34,8 @@ Canvas {
     Timer {
         interval: 33
         repeat: true
-        running: wave.motionEnabled && (wave.starting || wave.open > 0.01 || wave.envelope > 0.01)
+        running: wave.motionEnabled && (wave.active || wave.starting || wave.stopping
+            || wave.open > 0.01 || wave.envelope > 0.01)
         onTriggered: {
             wave.phase = (wave.phase + (wave.starting ? 0.14 : 0.11)) % (4 * Math.PI);
             wave.requestPaint();
