@@ -23,6 +23,32 @@ Item {
     readonly property bool working: ["loading", "converting", "cancelling"].includes(phase)
     readonly property bool pitchAvailable: available && vm.filePitchAvailable
     readonly property bool canEditPitch: pitchAvailable && conversion.canChoose === true && !working
+    readonly property bool autoPitch: pitchAvailable && vm.filePitchMode === "auto"
+    readonly property bool autoPitchResult: autoPitch && conversion.resultPitchMode === "auto"
+    readonly property bool autoPitchKnown: autoPitchResult
+        && conversion.resultPitchAutoTenths !== undefined
+        && conversion.resultPitchAutoTenths !== null
+
+    function pitchValue(tenths) {
+        const value = tenths / 10;
+        return (value >= 0 ? "+" : "") + value.toFixed(1);
+    }
+
+    function autoPitchText() {
+        if (page.working && page.conversion.operation === "convert_file")
+            return qsTr("正在计算…");
+        if (page.autoPitchKnown)
+            return qsTr("本次 %1 半音").arg(page.pitchValue(page.conversion.resultPitchAutoTenths));
+        if (page.autoPitchResult)
+            return qsTr("未生效");
+        return qsTr("转换后显示实际值");
+    }
+
+    function autoPitchHint() {
+        if (page.autoPitchResult && !page.autoPitchKnown)
+            return qsTr("自动音高需要原声和参考音色里都能检测到稳定音高；本次至少一边没有，因此没有调整。");
+        return qsTr("自动音高把原声的中位音高对齐到当前音色的参考录音；正数升高，负数降低。");
+    }
 
     function phaseText() {
         if (page.conversion.error)
@@ -168,6 +194,36 @@ Item {
                                     selectedKey: page.vm.filePitchMode
                                     enabled: page.canEditPitch
                                     onSelected: function(key) { page.vm.setFilePitchMode(key); }
+                                }
+
+                                Rectangle {
+                                    id: autoPitchBadge
+                                    Layout.alignment: Qt.AlignVCenter
+                                    visible: page.autoPitch
+                                    implicitHeight: 22
+                                    implicitWidth: autoPitchLabel.implicitWidth
+                                        + (page.autoPitchKnown || page.autoPitchResult ? 16 : 0)
+                                    radius: 6
+                                    color: page.autoPitchKnown ? T.Theme.accentTint
+                                        : page.autoPitchResult ? T.Theme.warningTint : "transparent"
+
+                                    Text {
+                                        id: autoPitchLabel
+                                        anchors.centerIn: parent
+                                        text: page.autoPitchText()
+                                        color: page.autoPitchKnown ? T.Theme.accent
+                                            : page.autoPitchResult ? T.Theme.warning : T.Theme.muted
+                                        font.family: T.Theme.fontFamily
+                                        font.pixelSize: T.Theme.fontLabel
+                                        font.weight: page.autoPitchKnown ? Font.DemiBold : Font.Normal
+                                    }
+
+                                    HoverHandler { id: autoPitchHover }
+                                    ToolTip.visible: autoPitchHover.hovered
+                                    ToolTip.text: page.autoPitchHint()
+                                    ToolTip.delay: 500
+                                    Accessible.name: page.autoPitchText()
+                                    Accessible.description: page.autoPitchHint()
                                 }
                             }
 
@@ -368,8 +424,20 @@ Item {
                             text: [page.conversion.resultVoice, page.conversion.resultPitch].filter(Boolean).join(" · ")
                             textFormat: Text.PlainText
                             color: T.Theme.secondary
-                            font.pixelSize: T.Theme.fontCaption
+                            font.pixelSize: T.Theme.fontMeta
                             elide: Text.ElideRight
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: page.conversion.hasResult && page.conversion.resultPitchMode === "auto"
+                                && (page.conversion.resultPitchAutoTenths === null
+                                    || page.conversion.resultPitchAutoTenths === undefined)
+                            text: qsTr("原声或音色参考中没有检测到稳定人声，已保持原音高。")
+                            textFormat: Text.PlainText
+                            color: T.Theme.warning
+                            font.pixelSize: T.Theme.fontLabel
+                            wrapMode: Text.Wrap
                         }
 
                         Text {

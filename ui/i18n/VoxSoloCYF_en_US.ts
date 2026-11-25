@@ -226,6 +226,50 @@
         <source>开始变声</source>
         <translation>Convert audio</translation>
     </message>
+    <message>
+        <source>音高</source>
+        <translation>Pitch</translation>
+    </message>
+    <message>
+        <source>自动</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>手动</source>
+        <translation>Manual</translation>
+    </message>
+    <message>
+        <source>半音</source>
+        <translation>st</translation>
+    </message>
+    <message>
+        <source>转换后显示实际值</source>
+        <translation>Shown after conversion</translation>
+    </message>
+    <message>
+        <source>正在计算…</source>
+        <translation>Calculating…</translation>
+    </message>
+    <message>
+        <source>本次 %1 半音</source>
+        <translation>This run: %1 semitones</translation>
+    </message>
+    <message>
+        <source>未生效</source>
+        <translation>Not applied</translation>
+    </message>
+    <message>
+        <source>原声或音色参考中没有检测到稳定人声，已保持原音高。</source>
+        <translation>No stable voice pitch was detected in the source or the voice reference; the original pitch was kept.</translation>
+    </message>
+    <message>
+        <source>自动音高需要原声和参考音色里都能检测到稳定音高；本次至少一边没有，因此没有调整。</source>
+        <translation>Auto pitch needs stable pitch in both the source and the voice reference; at least one was missing, so no adjustment was applied.</translation>
+    </message>
+    <message>
+        <source>自动音高把原声的中位音高对齐到当前音色的参考录音；正数升高，负数降低。</source>
+        <translation>Auto pitch aligns the source's median pitch to the selected voice's reference recording. Positive values raise the pitch; negative values lower it.</translation>
+    </message>
 </context>
 <context>
     <name>DeviceSelect</name>
@@ -629,6 +673,26 @@
 <context>
     <name>VoxSoloCYF</name>
     <message>
+        <source>正在导入音色并生成 CPU 特征</source>
+        <translation>Importing voice and generating CPU features</translation>
+    </message>
+    <message>
+        <source>正在生成 CPU 音色特征</source>
+        <translation>Generating CPU voice features</translation>
+    </message>
+    <message>
+        <source>音色已导入。CPU 音色特征待生成，可先使用 GPU。</source>
+        <translation>Voice imported. You can use the GPU while CPU voice features are unavailable.</translation>
+    </message>
+    <message>
+        <source>音色已重命名。</source>
+        <translation>Voice renamed.</translation>
+    </message>
+    <message>
+        <source>音色已删除。</source>
+        <translation>Voice deleted.</translation>
+    </message>
+    <message>
         <source>正在检查 Windows 麦克风…</source>
         <translation>Checking Windows microphones…</translation>
     </message>
@@ -704,9 +768,61 @@
         <source>使用系统默认输入的软件会收到原声</source>
         <translation>Apps using the system default input will receive your original voice</translation>
     </message>
+    <message>
+        <source>自动音高 {shift} 半音</source>
+        <translation>Auto pitch {shift} semitones</translation>
+    </message>
+    <message>
+        <source>自动音高未生效</source>
+        <translation>Auto pitch not applied</translation>
+    </message>
 </context>
 <context>
     <name>VoicesPage</name>
+    <message>
+        <source>重命名参考音色</source>
+        <translation>Rename reference voice</translation>
+    </message>
+    <message>
+        <source>音色名称</source>
+        <translation>Voice name</translation>
+    </message>
+    <message>
+        <source>名称最多 96 个字符。</source>
+        <translation>Use up to 96 characters.</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>保存</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>删除参考音色</source>
+        <translation>Delete reference voice</translation>
+    </message>
+    <message>
+        <source>从音色库删除“%1”？原始录音会保留。</source>
+        <translation>Delete “%1” from the voice library? Your original recording will be kept.</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>重命名 %1</source>
+        <translation>Rename %1</translation>
+    </message>
+    <message>
+        <source>删除 %1</source>
+        <translation>Delete %1</translation>
+    </message>
     <message>
         <location filename="../pages/VoicesPage.qml" line="19"/>
         <source>音色库</source>
@@ -751,6 +867,88 @@
         <location filename="../pages/VoicesPage.qml" line="25"/>
         <source>导入音色</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>选择实时变声和音频变声使用的音色。</source>
+        <translation>Choose the voice for live and file conversion.</translation>
+    </message>
+    <message>
+        <source>我的录音</source>
+        <translation>My recordings</translation>
+    </message>
+    <message>
+        <source>内置音色</source>
+        <translation>Built-in voices</translation>
+    </message>
+    <message>
+        <source>变声运行中，停止后可切换音色。</source>
+        <translation>Voice conversion is running. Stop it to switch voices.</translation>
+    </message>
+    <message>
+        <source>导入参考录音</source>
+        <translation>Import reference recording</translation>
+    </message>
+    <message>
+        <source>还没有可用的音色</source>
+        <translation>No voices available yet</translation>
+    </message>
+    <message>
+        <source>导入 3–25 秒的清晰人声，就能在实时变声和音频变声中选用。</source>
+        <translation>Import 3–25 seconds of clear speech to use it for live and file conversion.</translation>
+    </message>
+    <message>
+        <source>参考录音需为 3–25 秒的清晰人声；音色只保存在本机，删除音色不会删除你的原始文件。</source>
+        <translation>Reference audio must be 3–25 seconds of clear speech. Voices stay on this device; deleting a voice does not delete your original file.</translation>
+    </message>
+    <message>
+        <source>从音色库删除“%1”？音色文件会从本机移除，你导入的原始文件不会被删除。</source>
+        <translation>Delete “%1” from the voice library? The voice files will be removed from this device; your original imported file will not be deleted.</translation>
+    </message>
+</context>
+<context>
+    <name>VoiceRow</name>
+    <message>
+        <source>实时</source>
+        <translation>Live</translation>
+    </message>
+    <message>
+        <source>仅文件</source>
+        <translation>File only</translation>
+    </message>
+    <message>
+        <source>不可用</source>
+        <translation>Unavailable</translation>
+    </message>
+    <message>
+        <source>使用</source>
+        <translation>Use</translation>
+    </message>
+    <message>
+        <source>使用 %1</source>
+        <translation>Use %1</translation>
+    </message>
+    <message>
+        <source>当前音色</source>
+        <translation>Current voice</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>Delete</translation>
+    </message>
+</context>
+<context>
+    <name>LinkLabel</name>
+    <message>
+        <source>来源</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>打开来源</source>
+        <translation>Open source</translation>
     </message>
 </context>
 </TS>

@@ -23,8 +23,11 @@ QtObject {
     readonly property string fontFamily: "Microsoft YaHei UI"
     readonly property int radiusSmall: 8
     readonly property int radiusMedium: 12
+    readonly property int radiusLarge: 14
+    readonly property int rowHeight: 88
     readonly property int fontCaption: 10
     readonly property int fontLabel: 11
+    readonly property int fontMeta: 12
     readonly property int fontBody: 13
     readonly property int fontSection: 15
     readonly property int fontPageTitle: 26
@@ -32,4 +35,10 @@ QtObject {
     readonly property int spaceSmall: 10
     readonly property int spaceMedium: 16
     readonly property int spaceLarge: 24
+    readonly property color rowHover: "#FAFCFB"
+    readonly property color rowSelected: "#F1F7F4"
+    readonly property color divider: "#EFF3F1"
+    readonly property color sectionText: "#5C6D68"
+    readonly property color badgeNeutralBg: "#EDF2F0"
+    readonly property color badgeNeutralText: "#7C8B87"
 }

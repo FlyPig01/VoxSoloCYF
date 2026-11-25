@@ -11,6 +11,7 @@ from multiprocessing import AuthenticationError
 import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from threading import Event, RLock, Thread
 from time import monotonic
 import uuid
@@ -26,7 +27,7 @@ from voxsolo.backend.reference_voices import DEFAULT_VOICE, voice_catalog
 log = logging.getLogger("voxsolo.worker")
 CAPABILITIES = {"home": True, "voices": True, "diagnostics": True,
                 "virtual_microphone_setup": True, "calibration": False,
-                "import_voice": True, "voice_import": True,
+                "import_voice": True, "voice_import": True, "voice_manage": True,
                 "live_conversion": True, "file_conversion": True}
 ENGINES = {mode: names["gpu"] for mode, names in ENGINE_NAMES.items()}
 FILE_OPERATIONS = {"convert_file", "play_file", "export_file"}
@@ -175,10 +176,7 @@ class Worker:
     def public_voices(self):
         from voxsolo.backend.engines.meanvc2 import MeanVcPaths
 
-        checkpoints = MeanVcPaths.for_app(self.root).weights / "preprocess/ckpts"
-        can_prepare = all((checkpoints / name).is_file() for name in (
-            "wavlm_large_finetune.pth", "wavlm_large_cfg.pt",
-        ))
+        can_prepare = MeanVcPaths.for_app(self.root).can_prepare_speaker()
         return [{**voice.public(), "cpu": voice.speaker is not None or can_prepare, "gpu": True}
                 for voice in self.voices.values()]
 
@@ -194,48 +192,89 @@ class Worker:
         from voxsolo.backend.reference_voices import install_reference
 
         paths = MeanVcPaths.for_app(self.root)
-        encoder = paths.weights / "preprocess/ckpts/wavlm_large_finetune.pth"
+        can_prepare = paths.can_prepare_speaker()
+        feature_pending = not can_prepare
 
         def prepare(reference, output):
-            prepare_speaker(paths, reference, output)
+            nonlocal feature_pending
+            try:
+                prepare_speaker(paths, reference, output)
+            except Exception:
+                log.exception("Could not prepare the imported CPU voice feature")
+                output.unlink(missing_ok=True)
+                feature_pending = True
 
-        with self.stage("voice_import", "正在导入参考录音", timeout=120):
+        message = "正在导入音色并生成 CPU 特征" if can_prepare else "正在导入参考录音"
+        with self.stage("voice_import", message, timeout=120):
             try:
                 imported = install_reference(self.root, self.file_path(args), self.cancelled,
-                                             prepare_speaker=prepare if encoder.is_file() else None)
+                                             prepare_speaker=prepare if can_prepare else None)
             except OSError as error:
                 raise ValueError("无法读取或保存音色文件，请检查文件权限和磁盘空间。") from error
         if imported:
             self.voices = voice_catalog(self.root)
-            self.emit("voices_imported", {"selected": imported, "voices": self.public_voices()})
+            self.emit("voices_imported", {"selected": imported, "voices": self.public_voices(),
+                                          "cpu_feature_pending": feature_pending})
+
+    def update_reference(self, operation, args):
+        from voxsolo.backend.reference_voices import delete_reference, rename_reference
+
+        with self.state_lock:
+            if self.job is not None:
+                raise RuntimeError("请先停止变声或试听，再管理音色。")
+            voice_id = args.get("voice_id")
+            try:
+                if operation == "rename_voice":
+                    rename_reference(self.root, voice_id, args.get("name"))
+                else:
+                    delete_reference(self.root, voice_id)
+            except OSError as error:
+                raise ValueError("无法修改音色库，请检查软件数据目录的写入权限后重试。") from error
+
+            self.voices = voice_catalog(self.root)
+            if self.live_voice is not None and self.live_voice.id == voice_id:
+                if voice_id in self.voices:
+                    self.live_voice = self.voices[voice_id]
+                else:
+                    self.release_live_engine()
+            if voice_id not in self.voices and self.converted_voice_id == voice_id:
+                self.converted_audio = self.converted_voice_id = None
+            return {"voices": self.public_voices()}
 
     def cpu_speaker(self, voice):
-        if voice.speaker is not None:
+        if voice.speaker is not None and not voice.imported:
             return voice.speaker
-        from hashlib import file_digest
-        from voxsolo.backend.engines.meanvc2 import MeanVcPaths, prepare_speaker
+        from voxsolo.backend.engines.meanvc2 import MeanVcPaths, prepare_speaker, speaker_is_valid
+
+        target = voice.reference.with_name("speaker.npy") if voice.imported else None
+        if target is not None and speaker_is_valid(target):
+            return target
 
         paths = MeanVcPaths.for_app(self.root)
-        if not all((paths.weights / "preprocess/ckpts" / name).is_file() for name in (
-            "wavlm_large_finetune.pth", "wavlm_large_cfg.pt",
-        )):
-            raise ValueError("这款音色缺少 CPU 音色资料，请选择支持实时变声的音色或换用 GPU")
-        with voice.reference.open("rb") as source:
-            key = file_digest(source, "sha256").hexdigest()
-        directory = self.root / "data/cache/meanvc2-speakers"
-        directory.mkdir(parents=True, exist_ok=True)
-        cached = directory / f"{key}.npy"
-        if not cached.is_file():
-            staged = directory / f"{key}.part"
-            try:
-                with self.stage("warmup", "正在准备 CPU 音色", timeout=120):
+        if not paths.can_prepare_speaker():
+            raise ValueError("缺少 CPU 音色提取组件，请使用完整发行包，或选择内置音色或 GPU。")
+        if self.cancelled.is_set():
+            return None
+        if target is None:
+            from hashlib import file_digest
+
+            with voice.reference.open("rb") as source:
+                key = file_digest(source, "sha256").hexdigest()
+            target = self.root / "data/cache/meanvc2-speakers" / f"{key}.npy"
+            if speaker_is_valid(target):
+                return target
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with self.stage("warmup", "正在生成 CPU 音色特征", timeout=120):
+                with TemporaryDirectory(dir=target.parent, prefix=".speaker-") as temporary:
+                    staged = Path(temporary) / target.name
                     prepare_speaker(paths, voice.reference, staged)
-                if self.cancelled.is_set():
-                    return None
-                staged.replace(cached)
-            finally:
-                staged.unlink(missing_ok=True)
-        return cached
+                    if self.cancelled.is_set():
+                        return None
+                    staged.replace(target)
+        except Exception as error:
+            raise ValueError("无法生成 CPU 音色特征。请重试或暂用 GPU，并在问题持续时导出诊断报告。") from error
+        return target
 
     def release_live_engine(self):
         if self.live_engine is not None:
@@ -267,7 +306,7 @@ class Worker:
                 self.live_engine = MeanVcEngine(
                     MeanVcPaths.for_app(self.root, model="120ms"), speaker, device="cpu",
                     # A single 120 ms synthesis block cannot satisfy this threshold.
-                    output_prime_ms=150,
+                    output_prime_ms=150, steps=3, waveform_suppression=True,
                 )
             self.live_voice = voice
             self.live_device = device
@@ -418,6 +457,10 @@ class Worker:
             settings = {}
             if device == "gpu":
                 settings = {"pitch_mode": pitch.mode, "pitch_tenths": pitch.tenths if pitch.mode == "manual" else 0}
+                if pitch.mode == "auto":
+                    auto_tenths = getattr(self.file_engine, "last_pitch_tenths", None)
+                    if type(auto_tenths) is int:
+                        settings["pitch_auto_tenths"] = auto_tenths
             self.file_event(operation, "ready", progress=1.0, engine=route_name("file", device),
                             voice_id=voice.id, **settings)
 
@@ -459,7 +502,9 @@ class Worker:
                 from voxsolo.backend.engines.meanvc2 import MeanVcPaths
                 from voxsolo.backend.engines.meanvc2_file import MeanVcFileEngine
 
-                self.file_engine = MeanVcFileEngine(MeanVcPaths.for_app(self.root, "120ms"))
+                self.file_engine = MeanVcFileEngine(
+                    MeanVcPaths.for_app(self.root, "120ms"), steps=4, fricative_repair=True,
+                )
             self.file_device = device
         with self.stage("model_load", "正在加载文件变声模型", timeout=180):
             return self.file_engine.warmup(self.cancelled)
@@ -580,6 +625,8 @@ class Worker:
                 return self.audio.devices()
         if operation == "diagnostics":
             return self.diagnostics()
+        if operation in ("rename_voice", "delete_voice"):
+            return self.update_reference(operation, args)
         if operation == "test_virtual_microphone":
             self.background(self.test_virtual_microphone, args, "preparing", "正在测试虚拟麦克风", operation=operation)
             return {}

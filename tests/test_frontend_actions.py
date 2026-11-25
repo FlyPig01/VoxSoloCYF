@@ -237,6 +237,41 @@ class FrontendActionTests(unittest.TestCase):
         self.assertTrue(voice["file"])
         self.assertFalse(voice["live"])
 
+    def test_imported_voice_management_updates_selection_and_persists(self):
+        root = Path(self.directory.name)
+        bridge = StudioBridge(root)
+        self.addCleanup(bridge.deleteLater)
+        bridge._connected = bridge._wire_connected = bridge._devices_ready = True
+        bridge._state = "idle"
+        bridge._capabilities["voice_manage"] = True
+        bridge._transport = Mock()
+        builtin = {"id": "ssb0009", "name": "内置音色"}
+        imported = {"id": "voice-local", "name": "原名称", "imported": True}
+        bridge._restore_voices({"voices": [builtin, imported]}, "voice-local")
+        bridge._file.has_result = True
+        bridge._file.result_voice = imported["name"]
+
+        bridge.deleteVoice("ssb0009")
+        bridge._transport.send.assert_not_called()
+        bridge.renameVoice("voice-local", "新名称")
+        self.assertFalse(bridge.canSelectVoice)
+        bridge.deleteVoice("voice-local")
+        bridge._transport.send.assert_called_once_with({
+            "id": 1, "op": "rename_voice", "args": {"voice_id": "voice-local", "name": "新名称"},
+        })
+        bridge._on_message({"id": 1, "ok": True, "result": {"voices": [builtin, {**imported, "name": "新名称"}]}})
+        self.assertEqual(bridge.voiceId, "voice-local")
+        self.assertEqual(bridge.voiceName, "新名称")
+        self.assertEqual(bridge.fileConversion["resultVoice"], "新名称")
+        self.assertTrue(bridge.canSelectVoice)
+
+        bridge.deleteVoice("voice-local")
+        bridge._on_message({"id": 2, "ok": True, "result": {"voices": [builtin]}})
+        self.assertEqual(bridge.voiceId, "ssb0009")
+        self.assertFalse(bridge.fileConversion["hasResult"])
+        bridge._persist()
+        self.assertEqual(bridge._settings_store.read()["voice_id"], "ssb0009")
+
     def test_file_only_worker_disables_live_controls(self):
         self.bridge._capabilities["live_conversion"] = False
         self.bridge._command = Mock(return_value=True)

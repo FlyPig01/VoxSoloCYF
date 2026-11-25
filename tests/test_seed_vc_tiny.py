@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
@@ -49,9 +48,7 @@ class SeedVcTinyTests(unittest.TestCase):
                 batch = Mock(input_values=values)
                 batch.to.return_value = batch
                 stream.feature_extractor = Mock(return_value=batch)
-                waveform = Mock()
-                waveform.cpu.return_value = SimpleNamespace(numpy=lambda: samples)
-                stream._encode(waveform, limit_source_gain=live_input)
+                stream._encode(samples, limit_source_gain=live_input)
                 if expected_gain_limit:
                     values.mul_.assert_called_once()
                     self.assertGreater(values.mul_.call_args.args[0], 0)

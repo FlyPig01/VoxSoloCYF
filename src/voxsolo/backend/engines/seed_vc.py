@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
+import math
 from pathlib import Path
 import sys
 from threading import Event
@@ -147,6 +148,16 @@ def _align_pitch(source_f0, reference_f0, pitch: FilePitch):
     return shifted.exp()
 
 
+def _auto_pitch_tenths(source_f0, reference_f0) -> int | None:
+    voiced_source = source_f0 > 1
+    voiced_reference = reference_f0 > 1
+    if not (bool(voiced_source.any()) and bool(voiced_reference.any())):
+        return None
+    source_center = (source_f0[voiced_source] + 1e-5).log().median()
+    target_center = (reference_f0[voiced_reference] + 1e-5).log().median()
+    return round(float(target_center - source_center) * 120 / math.log(2))
+
+
 def _infer_f0(torch, model, wave, cancel):
     _check_cancel(cancel)
     if wave.numel() <= _F0_FULL_SECONDS * _FEATURE_RATE:
@@ -174,6 +185,7 @@ class SeedVcEngine:
     def __init__(self, paths: SeedVcPaths):
         self.paths = paths
         self._models: _BaseModels | None = None
+        self.last_pitch_tenths: int | None = None
 
     def warmup(self, cancel: Event) -> bool:
         if cancel.is_set():
@@ -270,6 +282,7 @@ class SeedVcEngine:
         self, pcm: np.ndarray, sample_rate: int, reference: Path, cancel: Event,
         progress: Callable[[float], None] | None = None, *, pitch: FilePitch = FilePitch(),
     ) -> np.ndarray | None:
+        self.last_pitch_tenths = None
         if cancel.is_set():
             return None
         if pcm.ndim != 1 or not len(pcm) or sample_rate <= 0 or not np.isfinite(pcm).all():
@@ -356,6 +369,9 @@ class SeedVcEngine:
         source_f0 = _infer_f0(torch, models.rmvpe, source16, cancel)
         _check_cancel(cancel)
         shifted_f0 = _align_pitch(source_f0, prompt_f0, pitch)
+        self.last_pitch_tenths = (
+            _auto_pitch_tenths(source_f0, prompt_f0) if pitch.mode == "auto" else None
+        )
         prompt_frames = prompt_mel.shape[-1]
         prompt_condition = models.regulator(prompt_content, prompt_frames, prompt_f0)
         # The official reflected STFT yields one mel frame per full hop in the source.

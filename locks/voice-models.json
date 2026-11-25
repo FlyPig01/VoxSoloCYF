@@ -1,7 +1,8 @@
 {
   "upstream": {
     "seed_vc": "51383efd921027683c89e5348211d93ff12ac2a8",
-    "meanvc2": "13acf84c1bf135ea5edad9c245b345289b06b33e"
+    "meanvc2": "13acf84c1bf135ea5edad9c245b345289b06b33e",
+    "s3prl": "0.4.18"
   },
   "mean_model": "120ms",
   "models": [
@@ -138,6 +139,32 @@
       "sha256": "7c5a07dea3ec1180f79a9f01fe55f5c3bd09d219ed0936d4ea178c116b295d49",
       "repository": "ASLP-lab/MeanVC2",
       "revision": "39cdd19522fe896c227da691314d9a0e3b995486"
+    },
+    {
+      "source": ".work/meanvc2-speaker-assets/wavlm_large_finetune.pth",
+      "destination": "base/meanvc2/preprocess/ckpts/wavlm_large_finetune.pth",
+      "sha256": "51f07e3b94d9e0262a6a675ef5a087be3dd09e8c62e9d886827f44f82fe7f94b",
+      "repository": "bezzam/wavlm_large_finetune_seed_tts_eval",
+      "revision": "f127f699a44abb1c6e05f03522bd1b8c48be3184",
+      "title": "WavLM Large + ECAPA-TDNN speaker verification checkpoint (Fix pre-train: No)",
+      "authors": "Microsoft UniSpeech Authors",
+      "upstream_url": "https://github.com/microsoft/UniSpeech/tree/6112826ac13a4327f4c9a7afa2a505e35b763514/downstreams/speaker_verification",
+      "upstream_download": "https://drive.google.com/file/d/1-aE1NfzpRCLxA4GUxX9ITI3F9LlbtEGP/view",
+      "changes": "Unmodified weights",
+      "license": "CC-BY-SA-3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "license_file": "UniSpeech-LICENSE.txt"
+    },
+    {
+      "source": ".work/meanvc2-speaker-assets/wavlm_large_cfg.pt",
+      "destination": "base/meanvc2/preprocess/ckpts/wavlm_large_cfg.pt",
+      "sha256": "367429ef59668ef6eb20f45d1c983f06100df99929d1a6f1e9d90ae4d4cc0387",
+      "repository": "microsoft/unilm",
+      "revision": "31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd",
+      "upstream_download": "https://github.com/microsoft/unilm/releases/download/wavlm/WavLM-Large.pt",
+      "changes": "Only the original cfg dictionary, saved as a separate PyTorch file",
+      "license": "MIT",
+      "license_file": "UniLM-LICENSE.txt"
     }
   ],
   "voices": [

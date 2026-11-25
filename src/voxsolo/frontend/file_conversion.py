@@ -24,6 +24,7 @@ class FileConversion:
     result_engine: str = ""
     result_voice: str = ""
     result_pitch: FilePitch | None = None
+    result_auto_tenths: int | None = None
 
     def reset_result(self) -> None:
         self.phase = "selected" if self.source else "empty"
@@ -33,6 +34,7 @@ class FileConversion:
         self.has_result = False
         self.result_engine = self.result_voice = ""
         self.result_pitch = None
+        self.result_auto_tenths = None
 
     def begin(self, operation: str, *, playing: str = "") -> None:
         self.operation = operation

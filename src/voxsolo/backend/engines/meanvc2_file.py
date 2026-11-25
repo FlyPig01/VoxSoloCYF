@@ -8,7 +8,7 @@ from threading import Event
 import numpy as np
 from scipy.signal import resample_poly
 
-from .meanvc2 import MeanVcPaths
+from .meanvc2 import MeanVcPaths, load_speaker_embedding
 
 
 MODEL_RATE = 16_000
@@ -37,10 +37,14 @@ def _fit_source(pcm: np.ndarray, sample_rate: int, asr_window: int, asr_stride: 
 class MeanVcFileEngine:
     """Encode the full source, synthesize with lookahead, then decode the mel in one pass."""
 
-    def __init__(self, paths: MeanVcPaths):
+    def __init__(self, paths: MeanVcPaths, *, fricative_repair: bool = False, steps: int = STEPS):
         if paths.model != "120ms":
             raise ValueError("MeanVC 2 文件变声需要 120 ms 模型。")
+        if type(steps) is not int or steps not in (3, 4):
+            raise ValueError("MeanVC 2 文件变声步数必须为 3 或 4。")
         self.paths = paths
+        self.fricative_repair = fricative_repair
+        self.steps = steps
         self._models = None
 
     def warmup(self, cancel: Event) -> bool:
@@ -77,11 +81,7 @@ class MeanVcFileEngine:
             return None
         if pcm.ndim != 1 or not len(pcm) or sample_rate <= 0 or not np.isfinite(pcm).all():
             raise ValueError("请输入有效的单声道音频。")
-        embedding = np.load(speaker, allow_pickle=False)
-        if not isinstance(embedding, np.ndarray) or embedding.shape != (1, 256) or embedding.dtype != np.float32:
-            raise ValueError("MeanVC 2 音色特征无效。")
-        if not np.isfinite(embedding).all():
-            raise ValueError("MeanVC 2 音色特征无效。")
+        embedding = load_speaker_embedding(speaker)
         if not self.warmup(cancelled):
             return None
 
@@ -119,7 +119,7 @@ class MeanVcFileEngine:
         generator = torch.Generator(device="cpu").manual_seed(SEED)
         noise = torch.randn(1, output_frames + lookahead, 80, generator=generator, dtype=condition.dtype)
         mel = torch.empty(1, output_frames, 80, dtype=condition.dtype)
-        times = torch.linspace(1.0, 0.0, STEPS + 1, dtype=condition.dtype)
+        times = torch.linspace(1.0, 0.0, self.steps + 1, dtype=condition.dtype)
         kv_cache = None
         for start in range(0, output_frames, chunk_size):
             if cancel.is_set():
@@ -144,6 +144,15 @@ class MeanVcFileEngine:
 
         if cancel.is_set():
             return None
+        if self.fricative_repair:
+            from .meanvc2_fricatives import restore_fricatives
+
+            source_frames = output_frames - VOCOS_TAIL_FRAMES
+            frames = mel[0].numpy()
+            for start in range(0, source_frames, 256):
+                if cancel.is_set():
+                    return None
+                restore_fricatives(frames[start:min(start + 256, source_frames)], padded, start)
         report(0.92)
         waveform = vocoder.decode((mel.transpose(1, 2) + 1) / 2).detach().cpu().numpy().reshape(-1)
         if cancel.is_set():

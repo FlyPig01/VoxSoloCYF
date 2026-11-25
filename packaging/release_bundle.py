@@ -194,14 +194,18 @@ def stage_models(stage: Path, repo: Path, lock_path: Path) -> None:
                {"upstream": lock["upstream"], "mean_model": lock["mean_model"], "assets": sources})
     seed_root = repo / ".work/seed-vc-probe/upstream"
     mean_root = repo / ".work/meanvc2-probe" / ("MeanVC2-" + lock["upstream"]["meanvc2"])
+    notices = {entry["license_file"] for _, entry in files if "license_file" in entry}
+    if "s3prl" in lock["upstream"]:
+        notices.add("S3PRL-LICENSE.txt")
     for source, name in (
         (seed_root / "LICENSE", "Seed-VC-LICENSE.txt"),
         (mean_root / "README.md", "MeanVC2-README.md"),
         (repo / ".work/voice-reference-probe/reference-manifest.json", "AISHELL-3-sources.json"),
+        *((inside(repo / ".work/meanvc2-speaker-assets", name), name) for name in sorted(notices)),
     ):
         if not source.is_file():
-            source = installed / "licenses" / name
-        shutil.copy2(source, stage / "licenses" / name)
+            source = inside(installed / "licenses", name)
+        shutil.copy2(source, inside(stage / "licenses", name))
 
 
 def inventory(root: Path) -> list[dict]:

@@ -102,6 +102,23 @@ Canvas {
         } else if (name === "info") {
             context.arc(10, 10, 7, 0, Math.PI * 2);
             context.moveTo(10, 9); context.lineTo(10, 15); context.moveTo(10, 6); context.lineTo(10, 6.2);
+        } else if (name === "pencil") {
+            context.moveTo(4.5, 15.5); context.lineTo(5.5, 11.5);
+            context.lineTo(13.5, 3.5); context.lineTo(16.5, 6.5);
+            context.lineTo(8.5, 14.5); context.closePath();
+            context.moveTo(12.5, 4.5); context.lineTo(15.5, 7.5);
+        } else if (name === "trash") {
+            context.moveTo(3.5, 5.5); context.lineTo(16.5, 5.5);
+            context.moveTo(8, 3.5); context.lineTo(12, 3.5);
+            context.moveTo(5.5, 5.5); context.lineTo(6.3, 17);
+            context.lineTo(13.7, 17); context.lineTo(14.5, 5.5);
+            context.moveTo(8.5, 9); context.lineTo(8.5, 13.5);
+            context.moveTo(11.5, 9); context.lineTo(11.5, 13.5);
+        } else if (name === "external") {
+            context.moveTo(11, 4); context.lineTo(16, 4); context.lineTo(16, 9);
+            context.moveTo(16, 4); context.lineTo(9.5, 10.5);
+            context.moveTo(14.5, 12); context.lineTo(14.5, 16);
+            context.lineTo(4, 16); context.lineTo(4, 5.5); context.lineTo(8, 5.5);
         } else {
             context.moveTo(4, 12); context.lineTo(4, 8); context.moveTo(8, 16); context.lineTo(8, 4);
             context.moveTo(12, 13); context.lineTo(12, 7); context.moveTo(16, 11); context.lineTo(16, 9);

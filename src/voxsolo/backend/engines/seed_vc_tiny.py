@@ -163,9 +163,15 @@ class SeedVcTinyEngine:
     overlap_frames = RATE * OVERLAP_MS // 1000
     search_frames = RATE * SEARCH_MS // 1000
 
-    def __init__(self, paths: SeedVcTinyPaths, reference: Path):
+    def __init__(self, paths: SeedVcTinyPaths, reference: Path, *, right_ms: int = RIGHT_MS,
+                 steps: int = STEPS, protection_preroll_ms: int = 120):
+        if type(right_ms) is not int or right_ms not in (20, 40, 60) or type(steps) is not int or steps not in (10, 12):
+            raise ValueError("Seed-VC Tiny 实时配置无效。")
         self.paths = paths
         self.reference = reference
+        self.right_ms = right_ms
+        self.steps = steps
+        self.protection_preroll_ms = protection_preroll_ms
         self.torch = None
         self._torch_threads = None
         self._stream = None
@@ -184,7 +190,8 @@ class SeedVcTinyEngine:
             torch.set_num_threads(1)
         try:
             if self._stream is None:
-                self._stream = _TinyStream(self.paths, self.reference, torch)
+                self._stream = _TinyStream(self.paths, self.reference, torch, right_ms=self.right_ms,
+                                           steps=self.steps, protection_preroll_ms=self.protection_preroll_ms)
             torch.cuda.reset_peak_memory_stats()
             if not self._warm:
                 silence = np.zeros(self.frames, dtype=np.float32)
@@ -232,24 +239,27 @@ class SeedVcTinyEngine:
 
 
 class _TinyStream:
-    def __init__(self, paths, reference, torch):
+    def __init__(self, paths, reference, torch, *, right_ms, steps, protection_preroll_ms):
         import librosa
         import torchaudio
 
         self.torch = torch
         self.librosa = librosa
         self.device = torch.device("cuda")
+        self.right_ms = right_ms
+        self.steps = steps
         self.frames = SeedVcTinyEngine.frames
         self.overlap_frames = SeedVcTinyEngine.overlap_frames
         self.search_frames = SeedVcTinyEngine.search_frames
         (self.rate, self.hop, self.mel, self.feature_extractor, self.content_encoder, self.speaker,
          self.regulator, self.cfm, self.vocoder) = _load_models(paths, torch, self.device)
         self.resample_output = torchaudio.transforms.Resample(self.rate, RATE).to(self.device)
-        self.source_window = torch.zeros(FEATURE_RATE * (ENCODER_HISTORY_MS + OVERLAP_MS + SEARCH_MS + BLOCK_MS
-                                                         + RIGHT_MS) // 1000, device=self.device)
+        self.source_window = np.zeros(FEATURE_RATE * (ENCODER_HISTORY_MS + OVERLAP_MS + SEARCH_MS + BLOCK_MS
+                                                     + right_ms) // 1000, dtype=np.float32)
         self.previous_input = np.zeros(RATE * 2 * FRAME_MS // 1000, dtype=np.float32)
-        self.source_history = np.zeros(RATE * (OVERLAP_MS + SEARCH_MS + RIGHT_MS) // 1000, dtype=np.float32)
-        self.output_protection = TinyOutputProtection(RATE)
+        self.source_history = np.zeros(RATE * (OVERLAP_MS + SEARCH_MS + right_ms) // 1000, dtype=np.float32)
+        self.output_protection = TinyOutputProtection(RATE, pre_roll_ms=protection_preroll_ms)
+        self.source_offset_frames = len(self.source_history)
         self.previous_output = torch.zeros(self.overlap_frames, device=self.device)
         self.overlap_weights = torch.ones((1, 1, self.overlap_frames), device=self.device)
         self.fade_in = torch.sin(0.5 * np.pi * torch.linspace(0, 1, self.overlap_frames, device=self.device)).square()
@@ -266,11 +276,10 @@ class _TinyStream:
             features = torchaudio.compliance.kaldi.fbank(voice16[None], num_mel_bins=80, dither=0,
                                                        sample_frequency=FEATURE_RATE)
             self.style = self.speaker((features - features.mean(dim=0, keepdim=True))[None])
-            content = self._encode(voice16)
+            content = self._encode(voice16.cpu().numpy())
             self.prompt_condition = self.regulator(content, self.prompt_mel.shape[-1])
 
-    def _encode(self, waveform, *, limit_source_gain=False):
-        samples = waveform.cpu().numpy()
+    def _encode(self, samples, *, limit_source_gain=False):
         batch = self.feature_extractor([samples], return_tensors="pt", return_attention_mask=True,
                                        padding=True, sampling_rate=FEATURE_RATE)
         if limit_source_gain:
@@ -285,11 +294,12 @@ class _TinyStream:
         return self.content_encoder(batch.input_values.half()).last_hidden_state.float()
 
     def reset(self):
-        self.source_window.zero_()
+        self.source_window.fill(0)
         self.previous_input.fill(0)
         self.source_history.fill(0)
         self.output_protection.reset()
         self.previous_output.zero_()
+        self.source_offset_frames = len(self.source_history)
 
     def process(self, samples):
         torch = self.torch
@@ -299,22 +309,22 @@ class _TinyStream:
         converted = self.librosa.resample(buffered, orig_sr=RATE, target_sr=FEATURE_RATE)
         tail = converted[FEATURE_RATE * FRAME_MS // 1000:]
         block16 = FEATURE_RATE * BLOCK_MS // 1000
-        self.source_window[:-block16].copy_(self.source_window[block16:].clone())
-        self.source_window[-len(tail):].copy_(torch.from_numpy(tail).to(self.device))
+        self.source_window[:-block16] = self.source_window[block16:]
+        self.source_window[-len(tail):] = tail
 
         content = self._encode(self.source_window, limit_source_gain=True)[
             :, (ENCODER_HISTORY_MS - DIT_HISTORY_MS) // FRAME_MS:]
         output_ms = BLOCK_MS + OVERLAP_MS + SEARCH_MS
-        target_frames = (DIT_HISTORY_MS + output_ms + RIGHT_MS) * self.rate // (1000 * self.hop)
+        target_frames = (DIT_HISTORY_MS + output_ms + self.right_ms) * self.rate // (1000 * self.hop)
         source_condition = self.regulator(content, target_frames)
         condition = torch.cat((self.prompt_condition, source_condition), dim=1)
         lengths = torch.tensor([condition.shape[1]], device=self.device)
         with torch.autocast(device_type="cuda", dtype=torch.float16):
             mel = self.cfm.inference(condition, lengths, self.prompt_mel, self.style, None,
-                                     n_timesteps=STEPS, inference_cfg_rate=GUIDANCE)
+                                     n_timesteps=self.steps, inference_cfg_rate=GUIDANCE)
             waveform = self.vocoder(mel[:, :, self.prompt_mel.shape[-1]:]).squeeze()
         output_frames = output_ms * self.rate // 1000
-        right_frames = RIGHT_MS * self.rate // 1000
+        right_frames = self.right_ms * self.rate // 1000
         output = self.resample_output(waveform[-output_frames - right_frames:-right_frames].float())
 
         # SOLA finds the best aligned overlap before blending consecutive chunks.
@@ -330,4 +340,5 @@ class _TinyStream:
         # the speech detector to the samples selected by the same SOLA offset.
         source = np.concatenate((self.source_history, samples))
         self.source_history[:] = source[-len(self.source_history):]
+        self.source_offset_frames = len(self.source_history) - offset
         return self.output_protection.process(source[offset:offset + self.frames], output[:self.frames].cpu().numpy())

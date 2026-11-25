@@ -185,6 +185,8 @@ class StudioBridge(QObject):
             settings.pop(legacy_key, None)
         if self._voice_id:
             settings["voice_id"] = self._voice_id
+        else:
+            settings.pop("voice_id", None)
         try:
             self._settings_store.write(settings)
             self._settings = settings
@@ -213,6 +215,7 @@ class StudioBridge(QObject):
             }
             voice["live"] = entry.get("live", True) is True
             voice["file"] = entry.get("file", True) is True
+            voice["imported"] = entry.get("imported") is True
             for device in ("cpu", "gpu"):
                 if device in entry:
                     voice[device] = entry[device] is True
@@ -584,7 +587,10 @@ class StudioBridge(QObject):
             elif event == "voices_imported":
                 self._restore_voices(data, data.get("selected"))
                 self._save_timer.start()
-                self._show_toast(tr("音色已导入。"))
+                if data.get("cpu_feature_pending"):
+                    self._show_toast(tr("音色已导入。CPU 音色特征待生成，可先使用 GPU。"))
+                else:
+                    self._show_toast(tr("音色已导入。"))
             return
         operation, _ = self._pending.pop(message.get("id"), ("", 0.0))
         if not operation:
@@ -614,7 +620,15 @@ class StudioBridge(QObject):
                 self._show_toast(error)
             return
         result = message.get("result", {})
-        if operation == "hello":
+        if operation in ("rename_voice", "delete_voice"):
+            previous_voice = self._voice_id
+            self._restore_voices(result)
+            if self._voice_id != previous_voice:
+                self._save_timer.start()
+            elif operation == "rename_voice" and self._file.has_result:
+                self._file.result_voice = self.voiceName
+            self._show_toast(tr("音色已重命名。") if operation == "rename_voice" else tr("音色已删除。"))
+        elif operation == "hello":
             if (result.get("build_id") != self._identity["build_id"] or result.get("protocol_version") != VERSION
                     or result.get("product_version") != self._identity["product_version"]):
                 self._on_failure("软件组件版本不一致。请修复或重新安装软件。")
@@ -689,11 +703,16 @@ class StudioBridge(QObject):
                 job.result_engine = str(data.get("engine") or self.fileEngine)
                 job.result_voice = str(self._voices.get(data.get("voice_id", self._voice_id), {}).get("name", ""))
                 job.result_pitch = None
+                job.result_auto_tenths = None
                 if "pitch_mode" in data:
                     try:
                         job.result_pitch = FilePitch.from_args(data)
                     except ValueError:
                         log.warning("Invalid file pitch in result metadata")
+                if job.result_pitch is not None and job.result_pitch.mode == "auto":
+                    value = data.get("pitch_auto_tenths")
+                    if type(value) is int and -1200 <= value <= 1200:
+                        job.result_auto_tenths = value
                 self._finish_file_conversion()
             elif phase == "cancelled":
                 job.restore_phase("cancelled")
@@ -721,6 +740,8 @@ class StudioBridge(QObject):
             result = {"operation": operation, "phase": "ready"}
             if self.filePitchAvailable:
                 result.update(pitch_mode=self._file.pitch.mode, pitch_tenths=self._file.pitch.tenths)
+                if self._file.pitch.mode == "auto":
+                    result["pitch_auto_tenths"] = 32
             self._on_file_conversion_event(result)
         elif operation == "play_file":
             self._on_file_conversion_event({"operation": operation, "phase": "stopped"})
@@ -851,7 +872,9 @@ class StudioBridge(QObject):
         pitch_label = ""
         if job.result_pitch is not None:
             if job.result_pitch.mode == "auto":
-                pitch_label = tr("自动音高")
+                pitch_label = (tr("自动音高未生效") if job.result_auto_tenths is None else
+                               tr("自动音高 {shift} 半音").format(
+                                   shift=f"{job.result_auto_tenths / 10:+.1f}"))
             else:
                 pitch_label = tr("手动音高 {shift} 半音").format(shift=f"{job.result_pitch.tenths / 10:+.1f}")
         return {
@@ -863,6 +886,8 @@ class StudioBridge(QObject):
             "error": job.error, "savedName": job.saved_name, "stopping": job.stopping,
             "busy": bool(job.operation), "operation": job.operation, "hasResult": job.has_result,
             "resultEngine": job.result_engine, "resultVoice": job.result_voice, "resultPitch": pitch_label,
+            "resultPitchMode": job.result_pitch.mode if job.result_pitch is not None else "",
+            "resultPitchAutoTenths": job.result_auto_tenths,
             "canChoose": can_choose,
             "canConvert": can_convert,
             "canPlayOriginal": can_play and has_file,
@@ -1066,7 +1091,8 @@ class StudioBridge(QObject):
     @Property(bool, notify=changed)
     def canSelectVoice(self) -> bool:
         return ((self._connected or self.preview) and not self._virtual_microphone_action
-                and not self._file.operation and self._state in ("idle", "error"))
+                and not self._file.operation and self._state in ("idle", "error")
+                and not any(op in ("rename_voice", "delete_voice") for op, _ in self._pending.values()))
 
     @Property(str, notify=changed)
     def appVersion(self): return (self._identity or {}).get("product_version", PRODUCT_VERSION)
@@ -1114,6 +1140,21 @@ class StudioBridge(QObject):
             self._update_voice_selection(voice_id)
             self._save_timer.start()
             self.changed.emit()
+
+    def _manage_voice(self, operation: str, voice_id: str, **arguments) -> None:
+        if (self.canSelectVoice and self._capabilities.get("voice_manage")
+                and self._voices.get(voice_id, {}).get("imported")
+                and self._command(operation, {"voice_id": voice_id, **arguments})):
+            self.changed.emit()
+
+    @Slot(str, str)
+    def renameVoice(self, voice_id: str, name: str) -> None:
+        if self._voices.get(voice_id, {}).get("name") != name.strip():
+            self._manage_voice("rename_voice", voice_id, name=name)
+
+    @Slot(str)
+    def deleteVoice(self, voice_id: str) -> None:
+        self._manage_voice("delete_voice", voice_id)
 
     @Slot(QUrl)
     def chooseConversionFile(self, url: QUrl) -> None:

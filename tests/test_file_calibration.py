@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
+from voxsolo.backend.engines.meanvc2 import MeanVcPaths
 from voxsolo.backend.main import Worker
 from voxsolo.backend.reference_voices import Voice
 from voxsolo.backend.session.file_conversion import ConvertedAudio
@@ -56,6 +57,7 @@ class FileVoiceRouteTests(TestCase):
         self.assertEqual(self.worker.file_event.call_args.args, ("convert_file", "ready"))
         self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_mode"], "auto")
         self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_tenths"], 0)
+        self.assertNotIn("pitch_auto_tenths", self.worker.file_event.call_args.kwargs)
         self.assertEqual(self.worker.converted_audio.duration_seconds, self.audio.duration_seconds)
         self.assertLessEqual(float(np.max(np.abs(self.worker.converted_audio.pcm))), 0.990001)
         self.assertFalse(self.worker.converted_audio.pcm.flags.writeable)
@@ -92,6 +94,15 @@ class FileVoiceRouteTests(TestCase):
         self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_mode"], "manual")
         self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_tenths"], -47)
 
+    def test_auto_pitch_measurement_is_reported_on_success(self):
+        file_engine = Mock()
+        file_engine.last_pitch_tenths = 32
+        file_engine.convert.return_value = self.audio.pcm.copy()
+        self.worker.file_engine = file_engine
+        with patch("voxsolo.backend.session.file_conversion.read_source_audio", return_value=self.audio):
+            self.worker.convert_file(self.args)
+        self.assertEqual(self.worker.file_event.call_args.kwargs["pitch_auto_tenths"], 32)
+
     def test_invalid_file_pitch_is_rejected_before_file_read(self):
         with patch("voxsolo.backend.session.file_conversion.read_source_audio") as read:
             args = {**self.args, "pitch_mode": "manual", "pitch_tenths": 241}
@@ -118,9 +129,12 @@ class FileVoiceRouteTests(TestCase):
         cpu_engine.convert.return_value = self.audio.pcm.copy()
         with (
             patch("voxsolo.backend.session.file_conversion.read_source_audio", return_value=self.audio),
-            patch("voxsolo.backend.engines.meanvc2_file.MeanVcFileEngine", return_value=cpu_engine),
+            patch("voxsolo.backend.engines.meanvc2_file.MeanVcFileEngine", return_value=cpu_engine) as engine_factory,
         ):
             self.worker.convert_file({**self.args, "pitch_mode": "manual", "pitch_tenths": 34})
+        engine_factory.assert_called_once_with(
+            MeanVcPaths.for_app(self.root, "120ms"), steps=4, fricative_repair=True,
+        )
         self.assertEqual(cpu_engine.convert.call_args.args[2], speaker)
         self.assertEqual(cpu_engine.convert.call_args.kwargs, {})
         self.assertEqual(self.worker.file_event.call_args.kwargs["engine"], "CPU · MeanVC 2")

@@ -24,9 +24,11 @@ def _rms_db(samples):
 class TinyOutputProtection:
     """Keep capture and synthesis clocks running through pauses and peaks."""
 
-    def __init__(self, sample_rate=48000):
+    def __init__(self, sample_rate=48000, *, pre_roll_ms=_PRE_ROLL_MS):
+        if type(pre_roll_ms) is not int or pre_roll_ms < 2 * _FRAME_MS or pre_roll_ms % _FRAME_MS:
+            raise ValueError("Tiny output protection requires at least two whole analysis frames")
         self._frames = round(sample_rate * _FRAME_MS / 1000)
-        self._pre_roll = _PRE_ROLL_MS // _FRAME_MS
+        self._pre_roll = pre_roll_ms // _FRAME_MS
         self._hold = _HOLD_MS // _FRAME_MS
         self._lookahead = round(sample_rate * _LOOKAHEAD_MS / 1000)
         if not 0 < self._lookahead < self._frames:

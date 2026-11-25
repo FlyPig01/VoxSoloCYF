@@ -2,15 +2,20 @@
 
 from dataclasses import dataclass
 from importlib import import_module
+from importlib.machinery import PathFinder
+from importlib.util import find_spec
 from pathlib import Path
 import sys
 from threading import Event
+from zipfile import BadZipFile
 
 import numpy as np
 from scipy.signal import firwin, lfilter
 
 
 UPSTREAM_REVISION = "13acf84c1bf135ea5edad9c245b345289b06b33e"
+SPEAKER_CHECKPOINT = "preprocess/ckpts/wavlm_large_finetune.pth"
+SPEAKER_CONFIGURATION = "preprocess/ckpts/wavlm_large_cfg.pt"
 RATE = 48000
 _SAMPLE_RATIO = 3
 _RESAMPLE_FILTER = firwin(63, 1 / _SAMPLE_RATIO).astype(np.float32)
@@ -31,15 +36,25 @@ class MeanVcPaths:
     def for_app(cls, root: Path, model: str = "40ms", *, fast_encoder: bool = False):
         if getattr(sys, "frozen", False):
             return cls(root / "worker/runtime/meanvc2", root / "models/base/meanvc2", model, fast_encoder)
-        probe = root / ".work/meanvc2-probe"
-        upstream = probe / f"MeanVC2-{UPSTREAM_REVISION}"
+        upstream = root / ".work/meanvc2-probe" / f"MeanVC2-{UPSTREAM_REVISION}"
+        if not (upstream / "runtime/run_rt.py").is_file():
+            installed = root / "dist/VoxSoloCYF"
+            if (installed / "worker/runtime/meanvc2/run_rt.py").is_file():
+                return cls(installed / "worker/runtime/meanvc2", installed / "models/base/meanvc2",
+                           model, fast_encoder)
         return cls(upstream / "runtime", upstream, model, fast_encoder)
+
+    def _dependency_root(self) -> Path:
+        release_runtime = self.runtime.parent
+        if (release_runtime / "s3prl").is_dir():
+            return release_runtime
+        return self.runtime.parent.parent / "deps"
 
     def load_runtime(self):
         if not (self.runtime / "run_rt.py").is_file():
             raise FileNotFoundError("缺少 MeanVC 2 实时运行文件。")
         if not getattr(sys, "frozen", False):
-            dependencies = str(self.runtime.parent.parent / "deps")
+            dependencies = str(self._dependency_root())
             if dependencies not in sys.path:
                 sys.path.append(dependencies)
         runtime = self.runtime.resolve()
@@ -58,23 +73,59 @@ class MeanVcPaths:
             raise FileNotFoundError(f"缺少 MeanVC 2 模型文件 {path.name}。")
         return path
 
+    def can_prepare_speaker(self) -> bool:
+        if not ((self.runtime / "run_rt.py").is_file()
+                and (self.weights / SPEAKER_CHECKPOINT).is_file()
+                and (self.weights / SPEAKER_CONFIGURATION).is_file()):
+            return False
+        if find_spec("s3prl") is not None:
+            return True
+        if getattr(sys, "frozen", False):
+            return False
+        dependency_root = self._dependency_root()
+        return PathFinder.find_spec("s3prl", [str(dependency_root)]) is not None
+
 
 def prepare_speaker(paths: MeanVcPaths, reference: Path, output: Path) -> None:
     """Prepare optional MeanVC 2 speaker data when the local encoder is installed."""
-    encoder = paths.checkpoint("preprocess/ckpts/wavlm_large_finetune.pth")
-    configuration = paths.checkpoint("preprocess/ckpts/wavlm_large_cfg.pt")
+    encoder = paths.checkpoint(SPEAKER_CHECKPOINT)
+    configuration = paths.checkpoint(SPEAKER_CONFIGURATION)
     runtime = paths.load_runtime()
     speaker = runtime.init_speaker_model(str(encoder), "cpu", wavlm_config=str(configuration))
-    embedding = runtime.extract_embedding(speaker, str(reference), device="cpu")
+    embedding = runtime.extract_embedding(speaker, str(reference), device="cpu").detach().cpu().numpy()
+    embedding = embedding.astype(np.float32, copy=False)
+    if embedding.shape != (1, 256) or not np.isfinite(embedding).all():
+        raise ValueError("CPU 音色特征无效，请重新选择参考录音。")
     with output.open("wb") as stream:
-        np.save(stream, embedding.detach().cpu().numpy().astype(np.float32), allow_pickle=False)
+        np.save(stream, embedding, allow_pickle=False)
+
+
+def load_speaker_embedding(path: Path, *, coerce: bool = False) -> np.ndarray:
+    with path.open("rb") as stream:
+        embedding = np.load(stream, allow_pickle=False)
+    if isinstance(embedding, np.ndarray) and embedding.shape == (1, 256):
+        if coerce:
+            embedding = embedding.astype(np.float32, copy=False)
+        if embedding.dtype == np.float32 and np.isfinite(embedding).all():
+            return embedding
+    raise ValueError("MeanVC 2 音色特征无效。")
+
+
+def speaker_is_valid(path: Path) -> bool:
+    try:
+        load_speaker_embedding(path)
+    except (BadZipFile, EOFError, OSError, ValueError):
+        return False
+    return True
 
 
 def _runner_type(runtime):
     class StreamingRunner(runtime.VCRunner):
-        def __init__(self, paths: MeanVcPaths, embedding, device: str):
+        def __init__(self, paths: MeanVcPaths, embedding, device: str, *, fricative_repair=False, steps=2):
             torch = runtime.torch
             self.device = device
+            self.fricative_repair = fricative_repair
+            self.steps = steps
             settings = runtime.MODEL_PATHS["40ms" if paths.fast_encoder else paths.model]
             self._bn_window = settings["bn_window"]
             self._bn_stride = settings["bn_stride"]
@@ -103,6 +154,13 @@ def _runner_type(runtime):
             self.down_linspace = torch.linspace(1, 0, steps=self.vocoder_wav_overlap)
             self.up_linspace = torch.linspace(0, 1, steps=self.vocoder_wav_overlap)
             self._init_cache()
+
+        def _init_cache(self):
+            super()._init_cache()
+            if self.fricative_repair:
+                self._repair_pcm = np.empty(0, dtype=np.float32)
+                self._repair_offset = 0
+                self._repair_frame = 0
 
         def _encode_chunk(self, samples):
             # Keep MeanVC2's fbank and Fast-U2++ state. Each BN frame represents
@@ -151,6 +209,8 @@ def _runner_type(runtime):
             ]
 
         def process_chunk(self, samples):
+            if self.fricative_repair:
+                self._repair_pcm = np.concatenate((self._repair_pcm, samples))
             features = self._encode_chunk(samples)
             if features is not None:
                 features = features.to(self.device)
@@ -163,7 +223,43 @@ def _runner_type(runtime):
             # can supply features for work in two consecutive callbacks.
             condition = self.bn_buffer[:, :self._min_bn_len, :]
             self.bn_buffer = self.bn_buffer[:, self.chunk_size:, :]
-            return self._decode_mel(self._vc_step(condition))
+            mel = self._vc_step(condition)
+            if self.fricative_repair:
+                from .meanvc2_fricatives import HOP, SOURCE_CONTEXT, restore_fricatives
+
+                restore_fricatives(mel[0].T.numpy(), self._repair_pcm, self._repair_frame, self._repair_offset)
+                self._repair_frame += self.chunk_size
+                next_offset = max(0, self._repair_frame * HOP - SOURCE_CONTEXT)
+                self._repair_pcm = self._repair_pcm[next_offset - self._repair_offset:]
+                self._repair_offset = next_offset
+            return self._decode_mel(mel)
+
+        def _vc_step(self, condition):
+            if self.steps == 2:
+                return super()._vc_step(condition)
+            torch = runtime.torch
+            noise = torch.randn(1, condition.shape[1], 80, device=condition.device, dtype=condition.dtype)
+            if self.noise_cache is not None:
+                noise[:, :self.block_size, :] = self.noise_cache
+            self.noise_cache = noise[:, -self.block_size:, :].clone()
+            if self.vc_offset >= 4_000:
+                self.vc_offset = 0
+                self.vc_kv_cache = None
+            previous_cache = self.vc_kv_cache
+            step_size = 1.0 / self.steps
+            for index in range(self.steps):
+                current = 1.0 - index * step_size
+                target = max(0.0, current - step_size)
+                velocity, updated_cache = self.vc(
+                    noise, torch.full((1,), current, device=condition.device),
+                    torch.full((1,), target, device=condition.device),
+                    cache=None, cond=condition, spks=self.vc_spk_emb, offset=self.vc_offset,
+                    is_inference=True, kv_cache=previous_cache, gtm_kv=self.vc_gtm_kv,
+                )
+                noise = noise - step_size * velocity
+            self.vc_kv_cache = updated_cache
+            self.vc_offset += self.chunk_size
+            return noise[:, :self.chunk_size, :].transpose(1, 2)
 
     return StreamingRunner
 
@@ -180,10 +276,22 @@ class MeanVcEngine:
     output_capacity_ms = 400
 
     def __init__(self, paths: MeanVcPaths, speaker: Path, *, device: str = "cpu",
-                 output_prime_ms: int | None = None):
+                 output_prime_ms: int | None = None, fricative_repair: bool = False, steps: int = 2,
+                 waveform_suppression: bool = False):
         if device not in ("cpu", "cuda"):
             raise ValueError("MeanVC 2 设备必须为 CPU 或 CUDA。")
+        if type(steps) is not int or steps not in (2, 3):
+            raise ValueError("MeanVC 2 实时步数必须为 2 或 3。")
+        if fricative_repair and device != "cpu":
+            raise ValueError("MeanVC 2 实时擦音修复需要 CPU。")
+        self._waveform_suppressor = None
+        if waveform_suppression:
+            from .meanvc2_waveform import PeriodicNoiseSuppressor
+
+            self._waveform_suppressor = PeriodicNoiseSuppressor()
         self.paths = paths
+        self.fricative_repair = fricative_repair
+        self.steps = steps
         self.block_ms = int(paths.model.removesuffix("ms"))
         self.output_hold_ms = 0
         if output_prime_ms is not None:
@@ -207,17 +315,20 @@ class MeanVcEngine:
             torch = runtime.torch
             if self.device == "cuda" and not torch.cuda.is_available():
                 raise RuntimeError("当前运行环境无法使用 CUDA 进行实时变声。")
-            embedding = np.load(self.speaker, allow_pickle=False).astype(np.float32, copy=False)
-            if embedding.shape != (1, 256) or not np.isfinite(embedding).all():
-                raise ValueError("MeanVC 2 音色特征无效。")
+            embedding = load_speaker_embedding(self.speaker, coerce=True)
             self.torch = torch
-            self.runner = _runner_type(runtime)(self.paths, embedding, self.device)
+            self.runner = _runner_type(runtime)(self.paths, embedding, self.device,
+                                               fricative_repair=self.fricative_repair, steps=self.steps)
         if not self._warm:
             self._torch_threads = self.torch.get_num_threads()
             self.torch.set_num_threads(1)
             if self.device == "cuda":
                 self.torch.cuda.reset_peak_memory_stats()
             try:
+                if self.fricative_repair:
+                    from .meanvc2_fricatives import warmup_fricative_repair
+
+                    warmup_fricative_repair()
                 silence = np.zeros(self.sample_rate * self.block_ms // 1000, dtype=np.float32)
                 for _ in range(12):
                     if cancel.is_set():
@@ -248,6 +359,8 @@ class MeanVcEngine:
         self._downstate = np.zeros(len(_RESAMPLE_FILTER) - 1, dtype=np.float32)
         self._upstate = self._downstate.copy()
         self._input_phase = 0
+        if self._waveform_suppressor is not None:
+            self._waveform_suppressor.reset()
         if self.runner is not None:
             self.runner._init_cache()
 
@@ -256,6 +369,12 @@ class MeanVcEngine:
             raise RuntimeError("MeanVC 2 尚未加载。")
         if samples.size == 0:
             return np.empty(0, dtype=np.float32)
+        output = self._convert(samples)
+        if self._waveform_suppressor is not None:
+            return self._waveform_suppressor.process(samples, output)
+        return output
+
+    def _convert(self, samples: np.ndarray) -> np.ndarray:
         filtered, self._downstate = lfilter(_RESAMPLE_FILTER, 1.0, samples, zi=self._downstate)
         down = filtered[self._input_phase::_SAMPLE_RATIO].astype(np.float32, copy=False)
         self._input_phase = (self._input_phase - len(samples)) % _SAMPLE_RATIO

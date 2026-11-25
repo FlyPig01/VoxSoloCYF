@@ -7,7 +7,9 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from voxsolo.backend.engines.seed_vc import SeedVcEngine, SeedVcPaths, _align_pitch, _infer_f0
+from voxsolo.backend.engines.seed_vc import (
+    SeedVcEngine, SeedVcPaths, _align_pitch, _auto_pitch_tenths, _infer_f0,
+)
 from voxsolo.shared.file_pitch import FilePitch
 
 
@@ -34,6 +36,16 @@ class SeedVcFileTests(unittest.TestCase):
         target = torch.tensor([[0.0, 100.0, 300.0, 600.0]])
         actual = _align_pitch(source, target, FilePitch("auto", 120))
         torch.testing.assert_close(actual, torch.tensor([[1e-5, 150.0, 300.0, 600.0]]))
+
+    @unittest.skipUnless(find_spec("torch"), "requires the model runtime")
+    def test_auto_pitch_reports_median_alignment_in_tenths(self):
+        import torch
+
+        source = torch.tensor([[0.0, 100.0, 200.0, 400.0]])
+        target = torch.tensor([[0.0, 100.0, 300.0, 600.0]])
+        self.assertEqual(_auto_pitch_tenths(source, target), 70)
+        self.assertIsNone(_auto_pitch_tenths(torch.tensor([[0.0, 0.5]]), target))
+        self.assertIsNone(_auto_pitch_tenths(source, torch.tensor([[0.0, 0.5]])))
 
     def test_cancelled_or_invalid_audio_does_not_load_models(self):
         root = Path.cwd()

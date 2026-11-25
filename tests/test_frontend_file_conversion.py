@@ -99,6 +99,35 @@ class FileConversionBridgeTests(unittest.TestCase):
         self.assertNotIn("pitch_mode", self.bridge._command.call_args.args[1])
         self.assertNotIn("pitch_tenths", self.bridge._command.call_args.args[1])
 
+    def test_auto_pitch_result_reports_measured_shift(self):
+        self.bridge.startFileConversion()
+        self.status("preparing", "convert_file")
+        self.event("convert_file", "ready", pitch_mode="auto", pitch_tenths=0, pitch_auto_tenths=32)
+        self.status("idle")
+        conversion = self.bridge.fileConversion
+        self.assertEqual(conversion["resultPitch"], "自动音高 +3.2 半音")
+        self.assertEqual(conversion["resultPitchMode"], "auto")
+        self.assertEqual(conversion["resultPitchAutoTenths"], 32)
+
+        self.bridge.setVoice("v2")
+        conversion = self.bridge.fileConversion
+        self.assertIsNone(conversion["resultPitchAutoTenths"])
+        self.assertEqual(conversion["resultPitchMode"], "")
+
+    def test_auto_pitch_zero_and_missing_are_distinguished(self):
+        for value, expected, stored in ((0, "自动音高 +0.0 半音", 0), (None, "自动音高未生效", None)):
+            with self.subTest(value=value):
+                self.bridge.startFileConversion()
+                self.status("preparing", "convert_file")
+                data = {"pitch_mode": "auto", "pitch_tenths": 0}
+                if value is not None:
+                    data["pitch_auto_tenths"] = value
+                self.event("convert_file", "ready", **data)
+                self.status("idle")
+                conversion = self.bridge.fileConversion
+                self.assertEqual(conversion["resultPitch"], expected)
+                self.assertEqual(conversion["resultPitchAutoTenths"], stored)
+
     def test_cancellation_latches_until_worker_finishes(self):
         self.bridge.startFileConversion()
         self.assertFalse(self.bridge.canStart)

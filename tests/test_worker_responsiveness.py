@@ -47,6 +47,9 @@ class WorkerResponsivenessTests(unittest.TestCase):
         self.assertEqual(engine_factory.call_count, 2)
         self.assertEqual(engine_factory.call_args_list[0].args[1], first.speaker)
         self.assertEqual(engine_factory.call_args_list[1].args[1], second.speaker)
+        for call in engine_factory.call_args_list:
+            self.assertEqual(call.kwargs, {"device": "cpu", "output_prime_ms": 150, "steps": 3,
+                                           "waveform_suppression": True})
         self.assertEqual(first_engine.warmup.call_count, 2)
         self.assertEqual(first_engine.reset.call_count, 2)
         second_engine.warmup.assert_called_once_with(self.worker.cancelled)
@@ -111,11 +114,39 @@ class WorkerResponsivenessTests(unittest.TestCase):
         with (
             mock.patch("voxsolo.backend.engines.meanvc2.MeanVcEngine") as constructor,
             mock.patch("voxsolo.backend.session.live.LiveSession") as live_session,
-            self.assertRaisesRegex(ValueError, "选择支持实时变声的音色"),
+            mock.patch("voxsolo.backend.engines.meanvc2.MeanVcPaths.can_prepare_speaker", return_value=False),
+            self.assertRaisesRegex(ValueError, "缺少 CPU 音色提取组件"),
         ):
             self.worker.live({**self.start_args, "voice_id": file_voice.id})
         constructor.assert_not_called()
         live_session.assert_not_called()
+
+    def test_existing_import_regenerates_invalid_feature_and_reuses_it(self):
+        import numpy as np
+
+        directory = self.root / "voice-imported"
+        directory.mkdir()
+        reference = directory / "reference.wav"
+        reference.write_bytes(b"reference audio")
+        speaker = directory / "speaker.npy"
+        speaker.write_bytes(b"incomplete feature")
+        voice = Voice("voice-imported", "Recorded voice", "Reference", "Local", "Local",
+                      reference, speaker, imported=True)
+
+        def prepare(_paths, staged_reference, output):
+            self.assertEqual(staged_reference, reference)
+            self.assertEqual(speaker.read_bytes(), b"incomplete feature")
+            np.save(output, np.full((1, 256), 0.25, dtype=np.float32), allow_pickle=False)
+
+        with (
+            mock.patch("voxsolo.backend.engines.meanvc2.MeanVcPaths.can_prepare_speaker", return_value=True),
+            mock.patch("voxsolo.backend.engines.meanvc2.prepare_speaker", side_effect=prepare) as extractor,
+        ):
+            self.assertEqual(self.worker.cpu_speaker(voice), speaker)
+            self.assertEqual(self.worker.cpu_speaker(voice), speaker)
+        extractor.assert_called_once()
+        self.assertEqual(reference.read_bytes(), b"reference audio")
+        self.assertEqual(set(directory.iterdir()), {reference, speaker})
 
     def test_state_rejects_skipping_preparation_and_keeps_wire_value_as_string(self):
         self.assertFalse(self.worker.status("running", "实时变声中"))

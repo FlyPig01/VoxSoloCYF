@@ -47,7 +47,9 @@ hiddenimports = [
     "modules.audio", "modules.bigvgan.bigvgan", "modules.campplus.DTDNN", "modules.rmvpe",
     "modules.commons", "modules.flow_matching", "modules.hifigan.generator", "modules.hifigan.f0_predictor",
     "torchaudio.compliance.kaldi", "torchaudio.transforms", "x_transformers.x_transformers",
+    "s3prl.upstream.wavlm.WavLM", "s3prl.upstream.wavlm.expert", "s3prl.upstream.interfaces",
 ]
+datas += collect_data_files("s3prl", includes=["version.txt"])
 
 for package in ("librosa", "soundfile", "sounddevice"):
     package_datas, package_binaries, package_imports = collect_all(package)
@@ -65,7 +67,7 @@ for package in (
 for distribution in (
     "transformers", "huggingface-hub", "tokenizers", "safetensors", "torch",
     "torchaudio", "filelock", "numpy", "packaging", "PyYAML", "regex", "requests", "tqdm",
-    "einops", "x-transformers",
+    "einops", "x-transformers", "s3prl",
 ):
     datas += copy_metadata(distribution)
 

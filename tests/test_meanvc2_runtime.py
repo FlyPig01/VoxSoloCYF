@@ -8,10 +8,30 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from voxsolo.backend.engines.meanvc2 import MeanVcPaths
+import numpy as np
+
+from voxsolo.backend.engines.meanvc2 import MeanVcEngine, MeanVcPaths
 
 
 class MeanVcRuntimeTests(unittest.TestCase):
+    def test_live_waveform_suppression_holds_one_block_and_clears_queued_audio(self):
+        paths = MeanVcPaths(Path("runtime"), Path("weights"), "120ms")
+        engine = MeanVcEngine(paths, Path("speaker.npy"), steps=3, waveform_suppression=True)
+        engine.runner = SimpleNamespace(_init_cache=lambda: None)
+        first = np.full(5_760, 0.25, dtype=np.float32)
+        second = np.full(5_760, 0.5, dtype=np.float32)
+
+        with patch.object(engine, "_convert", side_effect=[first, second, second, first, first, second]):
+            self.assertEqual(engine.process(first).size, 0)
+            np.testing.assert_array_equal(engine.process(second), first)
+            engine.reset()
+            self.assertEqual(engine.process(second).size, 0)
+            np.testing.assert_array_equal(engine.process(first), second)
+            engine.unload()
+            engine.runner = SimpleNamespace(_init_cache=lambda: None)
+            self.assertEqual(engine.process(first).size, 0)
+            np.testing.assert_array_equal(engine.process(second), first)
+
     def test_upstream_search_paths_are_scoped_to_runtime_import(self):
         with TemporaryDirectory() as folder, patch.object(sys, "frozen", True, create=True):
             root = Path(folder).resolve()
