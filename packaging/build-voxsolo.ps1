@@ -98,12 +98,6 @@ $freezePath = @(
     [Environment]::SystemDirectory
     $env:SystemRoot
 ) -join [IO.Path]::PathSeparator
-$freezePathFile = Join-Path $buildRoot 'freeze-path.txt'
-$freezeArguments = @()
-if (-not (Test-Path -LiteralPath $freezePathFile -PathType Leaf) -or
-    [IO.File]::ReadAllText($freezePathFile) -cne $freezePath) {
-    $freezeArguments = @('--clean')
-}
 foreach ($required in @('src/voxsolo/frontend/main.py', 'src/voxsolo/backend/main.py', 'src/voxsolo/backend/secure_pipe.py', 'ui/Main.qml', 'ui/assets/app-icon.svg')) {
     if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $required) -PathType Leaf)) { throw "Missing source: $required" }
 }
@@ -121,8 +115,8 @@ $priorSource = $env:VOXSOLO_SOURCE_ROOT
 try {
     $env:VOXSOLO_REPO_ROOT = $projectRoot
     $env:VOXSOLO_SOURCE_ROOT = $snapshot
-    # Independent work directories preserve legitimate PyInstaller incremental
-    # caches. Both components are always staged before either is published.
+    # The snapshot path stays fixed between builds. Clean each freeze so
+    # PyInstaller cannot reuse a Python archive from an older snapshot.
     foreach ($component in @('worker', 'frontend')) {
         $componentContext = Join-Path $context.context $component
         $env:VOXSOLO_BUILD_INFO_FILE = Join-Path $componentContext 'build-info.json'
@@ -146,7 +140,7 @@ try {
                     $callerPythonPath
                 ) -join [IO.Path]::PathSeparator
             }
-            & $Python -m PyInstaller @freezeArguments --noconfirm --distpath $componentStage --workpath $componentWork (Join-Path $snapshot "packaging/voxsolo-$component.spec")
+            & $Python -m PyInstaller --clean --noconfirm --distpath $componentStage --workpath $componentWork (Join-Path $snapshot "packaging/voxsolo-$component.spec")
             if ($LASTEXITCODE -ne 0) { throw "$component build failed; the installed release was not changed." }
         } finally {
             $env:Path = $callerPath
@@ -168,7 +162,6 @@ try {
         }
         Remove-BuildDirectory $componentStage
     }
-    [IO.File]::WriteAllText($freezePathFile, $freezePath)
     Copy-Item -LiteralPath (Join-Path $snapshot 'ui') -Destination (Join-Path $stage 'ui') -Recurse
     $iconPreview = Join-Path $stage 'ui/assets/app-icon-preview.png'
     if (Test-Path -LiteralPath $iconPreview -PathType Leaf) { Remove-Item -LiteralPath $iconPreview }
