@@ -192,22 +192,21 @@ class SentenceSessionTests(unittest.TestCase):
         self.wait_for(lambda: len(self.phases(events, "waiting")) == 2)
         self.assertEqual(session.stats()["sentences_played"], 1)
 
-    def test_overflow_discards_oldest_waiting_and_keeps_output_in_order(self):
+    def test_waiting_sentences_are_kept_and_played_in_order(self):
         engine = BlockingEngine(0.1)
         session, audio, events, _ = self.start_session(engine)
         audio.send(0.1)
         self.assertTrue(engine.entered.wait(1.5))
         for level in (0.2, 0.3, 0.4, 0.5):
             audio.send(level)
-        self.wait_for(lambda: self.phases(events, "warning"))
-        self.assertEqual([item["index"] for item in self.phases(events, "warning")], [1])
-        self.assertEqual(session.stats()["sentence_queue"], 3)
+        self.wait_for(lambda: session.stats()["sentence_queue"] == 4)
+        self.assertFalse(self.phases(events, "warning"))
         engine.release.set()
-        for level in (0.1, 0.3, 0.4, 0.5):
+        for level in (0.1, 0.2, 0.3, 0.4, 0.5):
             self.read_sentence(session, audio, level)
-        self.wait_for(lambda: session.stats()["sentences_played"] == 4)
-        self.assertEqual(engine.received, [0.1, 0.3, 0.4, 0.5])
-        self.assertEqual(session.stats()["sentences_dropped"], 1)
+        self.wait_for(lambda: session.stats()["sentences_played"] == 5)
+        self.assertEqual(engine.received, [0.1, 0.2, 0.3, 0.4, 0.5])
+        self.assertEqual(session.stats()["sentences_dropped"], 0)
         self.assertEqual(session.stats()["dropped_frames"], 0)
 
     def test_failed_sentence_does_not_block_the_next_one(self):

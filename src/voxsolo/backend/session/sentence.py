@@ -18,7 +18,6 @@ MAX_SPEECH_MS = 12000
 PREROLL_MS = 200
 SPEECH_THRESHOLD = 0.012
 SILENCE_THRESHOLD = 0.007
-QUEUE_DEPTH = 3
 
 
 @dataclass(frozen=True)
@@ -189,7 +188,9 @@ class SentenceSession:
         self.input_overflows = 0
         self.outputs = []
         self.condition = Condition()
-        self.pending = deque(maxlen=QUEUE_DEPTH)
+        # A completed sentence is never discarded. When GPU conversion falls
+        # behind, this queue records the delay instead of losing speech.
+        self.pending = deque()
         self.converting = None
         self.converted = None
         self.playing = None
@@ -215,14 +216,8 @@ class SentenceSession:
         speech_end_at = frame_end_at - sentence.trailing_silence_ms / 1000
         job = QueuedSentence(sentence, speech_end_at, perf_counter())
         with self.condition:
-            dropped = self.pending[0] if len(self.pending) == QUEUE_DEPTH else None
             self.pending.append(job)
-            pending = len(self.pending)
             self.condition.notify()
-        if dropped is not None:
-            self.sentences_dropped += 1
-            self.emit("sentence", {"phase": "warning", "pending": pending, "index": dropped.sentence.index,
-                                   "message": "转换队列已满，最早一句被丢弃"})
 
     def _convert_loop(self):
         try:
