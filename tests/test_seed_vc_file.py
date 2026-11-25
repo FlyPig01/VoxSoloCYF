@@ -108,6 +108,27 @@ class SeedVcFileTests(unittest.TestCase):
 
         torch.cuda.current_stream.return_value.synchronize.assert_called_once_with()
 
+    def test_reference_features_are_reused_only_in_the_current_sentence_session(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / "reference.wav"
+            reference.write_bytes(b"voice")
+            paths = SeedVcPaths(root, root, root, root / "speaker.bin")
+            for sentence_mode in (True, False):
+                with self.subTest(sentence_mode=sentence_mode):
+                    engine = SeedVcEngine(paths, sentence_mode=sentence_mode)
+                    with patch.object(engine, "_prepare_reference", side_effect=lambda *_: object()) as prepare:
+                        cancel = Event()
+                        first = engine._reference_features(Mock(), reference, cancel)
+                        next_sentence = engine._reference_features(Mock(), reference, cancel)
+                        self.assertEqual(next_sentence is first, sentence_mode)
+                        reference.write_bytes(reference.read_bytes() + b"!")
+                        edited = engine._reference_features(Mock(), reference, cancel)
+                        self.assertIsNot(edited, next_sentence)
+                        engine.reset()
+                        self.assertIsNot(engine._reference_features(Mock(), reference, cancel), edited)
+                        self.assertEqual(prepare.call_count, 3 if sentence_mode else 4)
+
     def test_long_pitch_extraction_retains_each_frame_once(self):
         class TestWave:
             device = "cpu"

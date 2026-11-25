@@ -12,13 +12,15 @@ from .buffer import PcmBuffer
 from .live import OUTPUT_DRAIN_SECONDS, RATE
 
 FRAME_MS = 20
-SILENCE_MS = 350
+SILENCE_MS = 800
+TAIL_PADDING_MS = 160
 MIN_SPEECH_MS = 250
 MAX_SPEECH_MS = 12000
 PREROLL_MS = 200
 SPEECH_THRESHOLD = 0.012
 SILENCE_THRESHOLD = 0.007
-QUEUE_DEPTH = 3
+TAIL_THRESHOLD = 0.002
+QUEUE_DEPTH = 12
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,7 @@ class SentenceSegmenter:
         self.rate = rate
         self.frame_ms = frame_ms
         self.silence_frames = max(1, int(round(silence_ms / frame_ms)))
+        self.tail_padding_frames = max(1, int(round(TAIL_PADDING_MS / frame_ms)))
         self.min_frames = max(1, int(round(min_speech_ms / frame_ms)))
         self.max_frames = max(self.min_frames, int(round(max_speech_ms / frame_ms)))
         self.preroll_frames = max(0, int(round(preroll_ms / frame_ms)))
@@ -66,6 +69,7 @@ class SentenceSegmenter:
         self.silent = 0
         self.voiced = 0
         self.speaking = False
+        self.continuing = False
         self.index = 0
 
     @property
@@ -78,8 +82,13 @@ class SentenceSegmenter:
             return []
         level = float(np.sqrt(np.mean(np.square(frame, dtype=np.float32))))
         if not self.speaking:
-            if level < self.speech_threshold:
+            threshold = self.silence_threshold if self.continuing else self.speech_threshold
+            if level < threshold:
                 self.pre_roll.append(frame.copy())
+                if self.continuing:
+                    self.silent += 1
+                    if self.silent >= self.silence_frames:
+                        self.continuing = False
                 return []
             self.speaking = True
             self.frames = [item for item in self.pre_roll]
@@ -92,30 +101,41 @@ class SentenceSegmenter:
         else:
             self.silent = 0
             self.voiced += 1
-        if self.silent >= self.silence_frames or len(self.frames) >= self.max_frames:
+        if self.silent >= self.silence_frames:
             return self._finish()
+        if len(self.frames) >= self.max_frames:
+            return self._finish(at_limit=True)
         return []
 
     def flush(self) -> list[Sentence]:
         return self._finish() if self.speaking else []
 
-    def _finish(self) -> list[Sentence]:
+    def _finish(self, *, at_limit=False) -> list[Sentence]:
         frames = self.frames
-        trailing_silence_ms = self.silent * self.frame_ms
+        silent = self.silent
+        minimum = 1 if self.continuing else self.min_frames
         self.frames = []
-        self.silent = 0
+        self.silent = silent if at_limit else 0
         self.speaking = False
+        self.continuing = at_limit and self.voiced >= minimum
         self.pre_roll.clear()
-        if self.voiced < self.min_frames:
+        if self.voiced < minimum:
             self.voiced = 0
             return []
         self.voiced = 0
+        # Keep weak consonants after the detected speech end and shorten only the quiet padding.
+        for end in range(len(frames), len(frames) - silent, -1):
+            if np.mean(np.square(frames[end - 1], dtype=np.float32)) >= TAIL_THRESHOLD ** 2:
+                break
+        else:
+            end = len(frames) - silent
+        frames = frames[:end + self.tail_padding_frames]
         samples = np.concatenate(frames).astype(np.float32, copy=False)
         if not len(samples):
             return []
         index = self.index
         self.index += 1
-        return [Sentence(samples, index, int(round(len(samples) * 1000 / self.rate)), trailing_silence_ms)]
+        return [Sentence(samples, index, int(round(len(samples) * 1000 / self.rate)), silent * self.frame_ms)]
 
 
 class SentenceOutput:
@@ -190,6 +210,7 @@ class SentenceSession:
         self.outputs = []
         self.condition = Condition()
         self.pending = deque(maxlen=QUEUE_DEPTH)
+        self.pending_peak = 0
         self.converting = None
         self.converted = None
         self.playing = None
@@ -216,11 +237,12 @@ class SentenceSession:
         job = QueuedSentence(sentence, speech_end_at, perf_counter())
         with self.condition:
             dropped = self.pending[0] if len(self.pending) == QUEUE_DEPTH else None
+            self.sentences_dropped += int(dropped is not None)
             self.pending.append(job)
             pending = len(self.pending)
+            self.pending_peak = max(self.pending_peak, pending)
             self.condition.notify()
         if dropped is not None:
-            self.sentences_dropped += 1
             self.emit("sentence", {"phase": "warning", "pending": pending, "index": dropped.sentence.index,
                                    "message": "转换队列已满，最早一句被丢弃"})
 
@@ -325,7 +347,9 @@ class SentenceSession:
         with self.condition:
             timings = tuple(self.durations)
             pending = len(self.pending)
+            pending_peak = self.pending_peak
             converted = self.sentences
+            dropped = self.sentences_dropped
             failed = self.sentences_failed
         memory = getattr(self.engine, "memory_stats", None)
         extra = memory() if callable(memory) else {}
@@ -343,10 +367,11 @@ class SentenceSession:
             "input_overflows": self.input_overflows,
             "output_underflows": sum(sink.underflow for _, sink in self.outputs),
             "sentence_queue": pending,
+            "sentence_queue_max": pending_peak,
             "sentences_converted": converted,
             "sentences_started": self.sentences_started,
             "sentences_played": self.sentences_played,
-            "sentences_dropped": self.sentences_dropped,
+            "sentences_dropped": dropped,
             "sentences_failed": failed,
             "inference_steps": getattr(self.engine, "steps", None),
             **extra,

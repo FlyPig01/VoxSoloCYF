@@ -5,7 +5,7 @@ from time import monotonic, sleep
 
 import numpy as np
 
-from voxsolo.backend.session.sentence import SentenceSegmenter, SentenceSession
+from voxsolo.backend.session.sentence import QUEUE_DEPTH, SentenceSegmenter, SentenceSession
 
 
 class SentenceSegmenterTests(unittest.TestCase):
@@ -19,27 +19,64 @@ class SentenceSegmenterTests(unittest.TestCase):
     def silence(self):
         return np.zeros(self.frame, dtype=np.float32)
 
+    def finish_after_silence(self):
+        for _ in range(39):
+            self.assertEqual(self.segmenter.push(self.silence()), [])
+        return self.segmenter.push(self.silence())
+
     def test_speech_then_silence_makes_one_sentence(self):
         for _ in range(3):
             self.assertEqual(self.segmenter.push(self.silence()), [])
         for _ in range(20):
             self.assertEqual(self.segmenter.push(self.tone()), [])
-        sentences = []
-        for _ in range(20):
-            sentences.extend(self.segmenter.push(self.silence()))
+        sentences = self.finish_after_silence()
         self.assertEqual(len(sentences), 1)
         sentence = sentences[0]
         self.assertEqual(sentence.index, 0)
-        self.assertGreaterEqual(sentence.duration_ms, 750)
-        self.assertLessEqual(sentence.duration_ms, 950)
-        self.assertTrue(np.isfinite(sentence.samples).all())
-        self.assertGreater(float(np.max(np.abs(sentence.samples))), 0.1)
+        self.assertEqual(sentence.duration_ms, 620)
+        self.assertEqual(sentence.trailing_silence_ms, 800)
+        np.testing.assert_array_equal(sentence.samples, np.concatenate((
+            np.tile(self.silence(), 3), np.tile(self.tone(), 20), np.tile(self.silence(), 8),
+        )))
+
+    def test_shorter_pauses_preserve_both_phrases_in_one_sentence(self):
+        for pause_frames in (18, 25, 32):
+            with self.subTest(pause_ms=pause_frames * 20):
+                self.segmenter = SentenceSegmenter(48000, 20)
+                for _ in range(20):
+                    self.assertEqual(self.segmenter.push(self.tone()), [])
+                for _ in range(pause_frames):
+                    self.assertEqual(self.segmenter.push(self.silence()), [])
+                for _ in range(20):
+                    self.assertEqual(self.segmenter.push(self.tone(0.3)), [])
+                sentences = self.finish_after_silence()
+                self.assertEqual(len(sentences), 1)
+                np.testing.assert_array_equal(sentences[0].samples, np.concatenate((
+                    np.tile(self.tone(), 20), np.tile(self.silence(), pause_frames),
+                    np.tile(self.tone(0.3), 20), np.tile(self.silence(), 8),
+                )))
+
+    def test_weak_speech_after_initial_quiet_frames_is_retained(self):
+        for _ in range(20):
+            self.assertEqual(self.segmenter.push(self.tone()), [])
+        for _ in range(12):
+            self.assertEqual(self.segmenter.push(self.silence()), [])
+        for _ in range(7):
+            self.assertEqual(self.segmenter.push(self.tone(0.004)), [])
+        for _ in range(20):
+            self.assertEqual(self.segmenter.push(self.silence()), [])
+        sentences = self.segmenter.push(self.silence())
+        self.assertEqual(len(sentences), 1)
+        self.assertEqual(sentences[0].trailing_silence_ms, 800)
+        np.testing.assert_array_equal(sentences[0].samples, np.concatenate((
+            np.tile(self.tone(), 20), np.tile(self.silence(), 12),
+            np.tile(self.tone(0.004), 7), np.tile(self.silence(), 8),
+        )))
 
     def test_too_short_speech_is_discarded(self):
         for _ in range(5):
             self.segmenter.push(self.tone())
-        for _ in range(20):
-            self.assertEqual(self.segmenter.push(self.silence()), [])
+        self.assertEqual(self.finish_after_silence(), [])
         self.assertEqual(self.segmenter.index, 0)
         self.assertFalse(self.segmenter.speaking)
 
@@ -50,6 +87,24 @@ class SentenceSegmenterTests(unittest.TestCase):
         self.assertGreaterEqual(len(produced), 1)
         self.assertGreaterEqual(produced[0].duration_ms, 11900)
         self.assertLessEqual(produced[0].duration_ms, 12100)
+
+    def test_short_continuation_after_maximum_is_retained(self):
+        for _ in range(599):
+            self.assertEqual(self.segmenter.push(self.tone()), [])
+        first = self.segmenter.push(self.tone())
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0].duration_ms, 12000)
+        for _ in range(8):
+            self.assertEqual(self.segmenter.push(self.tone(0.009)), [])
+        tail = self.finish_after_silence()
+        self.assertEqual(len(tail), 1)
+        self.assertEqual(tail[0].index, first[0].index + 1)
+        np.testing.assert_array_equal(tail[0].samples, np.concatenate((
+            np.tile(self.tone(0.009), 8), np.tile(self.silence(), 8),
+        )))
+        for _ in range(8):
+            self.assertEqual(self.segmenter.push(self.tone()), [])
+        self.assertEqual(self.finish_after_silence(), [])
 
     def test_flush_returns_pending_sentence(self):
         for _ in range(20):
@@ -115,7 +170,7 @@ class FakeAudio:
         return self.playback_stream
 
     def send(self, level):
-        for level, frames in ((level, 20), (0.0, 22)):
+        for level, frames in ((level, 20), (0.0, 42)):
             for _ in range(frames):
                 self.consume(np.full(960, level, dtype=np.float32), False)
 
@@ -175,6 +230,13 @@ class SentenceSessionTests(unittest.TestCase):
         np.testing.assert_allclose(audio.read(480), level)
         np.testing.assert_allclose(audio.read(4), [level, 0, 0, 0])
 
+    def send_waiting_sentences(self, session, audio, count):
+        levels = [round(0.2 + index * 0.03, 2) for index in range(count)]
+        for level in levels:
+            audio.send(level)
+            self.wait_for(lambda: session.input.available == 0)
+        return levels
+
     def test_status_follows_actual_playback(self):
         session, audio, events, _ = self.start_session(FakeEngine())
         audio.send(0.2)
@@ -186,7 +248,7 @@ class SentenceSessionTests(unittest.TestCase):
         playing = self.phases(events, "playing")[0]
         self.assertEqual(playing["index"], 0)
         self.assertLess(playing["speech_end_at"], playing["first_output_at"])
-        self.assertGreaterEqual(playing["segmentation_ms"], 350)
+        self.assertGreaterEqual(playing["segmentation_ms"], 800)
         self.assertEqual(session.stats()["inference_steps"], 30)
         np.testing.assert_allclose(audio.read(4), [0.2, 0, 0, 0])
         self.wait_for(lambda: len(self.phases(events, "waiting")) == 2)
@@ -197,18 +259,39 @@ class SentenceSessionTests(unittest.TestCase):
         session, audio, events, _ = self.start_session(engine)
         audio.send(0.1)
         self.assertTrue(engine.entered.wait(1.5))
-        for level in (0.2, 0.3, 0.4, 0.5):
-            audio.send(level)
+        levels = self.send_waiting_sentences(session, audio, QUEUE_DEPTH + 1)
         self.wait_for(lambda: self.phases(events, "warning"))
         self.assertEqual([item["index"] for item in self.phases(events, "warning")], [1])
-        self.assertEqual(session.stats()["sentence_queue"], 3)
+        self.assertEqual(session.stats()["sentence_queue"], QUEUE_DEPTH)
         engine.release.set()
-        for level in (0.1, 0.3, 0.4, 0.5):
+        expected = [0.1, *levels[1:]]
+        for level in expected:
             self.read_sentence(session, audio, level)
-        self.wait_for(lambda: session.stats()["sentences_played"] == 4)
-        self.assertEqual(engine.received, [0.1, 0.3, 0.4, 0.5])
-        self.assertEqual(session.stats()["sentences_dropped"], 1)
-        self.assertEqual(session.stats()["dropped_frames"], 0)
+        self.wait_for(lambda: session.stats()["sentences_played"] == len(expected))
+        self.assertEqual(engine.received, expected)
+        stats = session.stats()
+        self.assertEqual(stats["sentence_queue_max"], QUEUE_DEPTH)
+        self.assertEqual(stats["sentences_dropped"], 1)
+        self.assertEqual(stats["dropped_frames"], 0)
+
+    def test_backlog_below_limit_keeps_every_sentence_in_order(self):
+        engine = BlockingEngine(0.1)
+        session, audio, events, _ = self.start_session(engine)
+        audio.send(0.1)
+        self.assertTrue(engine.entered.wait(1.5))
+        levels = self.send_waiting_sentences(session, audio, QUEUE_DEPTH - 1)
+        self.wait_for(lambda: session.stats()["sentence_queue"] == len(levels))
+        engine.release.set()
+        expected = [0.1, *levels]
+        for level in expected:
+            self.read_sentence(session, audio, level)
+        self.wait_for(lambda: session.stats()["sentences_played"] == len(expected))
+        self.assertEqual(engine.received, expected)
+        self.assertEqual(self.phases(events, "warning"), [])
+        stats = session.stats()
+        self.assertEqual(stats["sentence_queue_max"], len(levels))
+        self.assertEqual(stats["sentences_dropped"], 0)
+        self.assertEqual(stats["dropped_frames"], 0)
 
     def test_failed_sentence_does_not_block_the_next_one(self):
         class FailingEngine(FakeEngine):
