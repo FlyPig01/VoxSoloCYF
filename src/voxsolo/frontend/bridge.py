@@ -117,6 +117,7 @@ class StudioBridge(QObject):
             for mode in ENGINE_NAMES
         }
         self._gpu_reasons = {mode: "" for mode in ENGINE_NAMES}
+        self._live_gpu_fallback_reason = ""
         self._file = FileConversion()
         self._file_preview_timer = QTimer(self, singleShot=True)
         self._file_preview_timer.timeout.connect(self._finish_file_preview)
@@ -243,9 +244,12 @@ class StudioBridge(QObject):
             self._file.reset_result()
 
     def _compute_device(self, mode):
-        if self._compute_preference[mode] == "gpu" and not self._gpu_reasons[mode]:
+        if self._compute_preference[mode] == "gpu" and not self._gpu_reason(mode):
             return "gpu"
         return "cpu"
+
+    def _gpu_reason(self, mode):
+        return self._gpu_reasons[mode] or (self._live_gpu_fallback_reason if mode == "live" else "")
 
     def _voice_usable(self, voice, mode):
         return voice.get(self._compute_device(mode), voice.get(mode)) is True
@@ -254,9 +258,12 @@ class StudioBridge(QObject):
         return self._voice_usable(voice, "live") or self._voice_usable(voice, "file")
 
     def _compute_notice(self, mode):
-        if self._compute_preference[mode] == "gpu" and self._gpu_reasons[mode]:
-            return tr("已自动切换到 CPU。") + self._gpu_reasons[mode] + "。"
-        return ""
+        reason = self._gpu_reason(mode)
+        if self._compute_preference[mode] != "gpu" or not reason:
+            return ""
+        if mode == "live" and not self._gpu_reasons[mode] and self.canSelectVoice:
+            return tr("已切换到 CPU。选择 GPU 可重试。")
+        return tr("已自动切换到 CPU。") + reason + "。"
 
     def _set_compute_device(self, mode, device):
         if not self.canSelectVoice or device not in ENGINE_NAMES[mode]:
@@ -264,6 +271,8 @@ class StudioBridge(QObject):
         if device == "gpu" and self._gpu_reasons[mode]:
             self._show_toast(self._gpu_reasons[mode])
             return
+        if mode == "live" and device == "gpu":
+            self._live_gpu_fallback_reason = ""
         self._compute_preference[mode] = device
         self._save_timer.start()
         self.voicesChanged.emit()
@@ -567,7 +576,11 @@ class StudioBridge(QObject):
             elif event == "compute_fallback":
                 mode = data.get("mode")
                 if mode in ENGINE_NAMES:
-                    self._gpu_reasons[mode] = user_message(data.get("reason") or "GPU 无法使用")
+                    reason = user_message(data.get("reason") or "GPU 无法使用")
+                    if mode == "live" and data.get("retryable") is True:
+                        self._live_gpu_fallback_reason = reason
+                    else:
+                        self._gpu_reasons[mode] = reason
                     self._show_toast(self._compute_notice(mode))
                     self.voicesChanged.emit()
                     self.changed.emit()
@@ -638,6 +651,7 @@ class StudioBridge(QObject):
             reason = result.get("gpu_unavailable_reason")
             self._gpu_reasons = {mode: user_message(reason) if isinstance(reason, str) and reason else ""
                                  for mode in ENGINE_NAMES}
+            self._live_gpu_fallback_reason = ""
             self._restore_voices(result)
             self._connected = True
             self._startup_message = tr("正在检查音频设备…")
@@ -815,7 +829,7 @@ class StudioBridge(QObject):
         if self._state in ("cancelling", "stopping") and self._busy_operation == "start":
             return tr("正在停止输出")
         if self.routePhase == "starting":
-            return tr("正在准备变声")
+            return self._message
         if self.routePhase == "active":
             return tr("变声输出中")
         return tr("已停止输出")

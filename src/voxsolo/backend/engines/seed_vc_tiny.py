@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from functools import partial
+from math import ceil
 from pathlib import Path
 import sys
 from threading import Event
@@ -83,6 +84,24 @@ def _length_regulator(torch, config):
             return self.model(samples).transpose(1, 2).contiguous()
 
     return ContinuousRegulator()
+
+
+def _read_reference(path, sample_rate):
+    import soundfile as sf
+    import soxr
+
+    with sf.SoundFile(path) as source:
+        rate = source.samplerate
+        samples = source.read(int((REFERENCE_SECONDS + 0.05) * rate), dtype="float32")
+    if samples.ndim == 2:
+        samples = samples.T.mean(axis=0)
+    if rate != sample_rate and len(samples):
+        length = ceil(len(samples) * sample_rate / rate)
+        samples = soxr.resample(samples, rate, sample_rate, quality="HQ")
+        # Preserve the previous loader's ceiling-length convention for short references.
+        if len(samples) < length:
+            samples = np.pad(samples, (0, length - len(samples)))
+    return samples[:sample_rate * REFERENCE_SECONDS]
 
 
 def _load_models(paths, torch, device):
@@ -242,11 +261,11 @@ class SeedVcTinyEngine:
 
 class _TinyStream:
     def __init__(self, paths, reference, torch, *, right_ms, steps, protection_preroll_ms):
-        import librosa
+        import soxr
         import torchaudio
 
         self.torch = torch
-        self.librosa = librosa
+        self.resample_input = partial(soxr.resample, in_rate=RATE, out_rate=FEATURE_RATE, quality="HQ")
         self.device = torch.device("cuda")
         self.right_ms = right_ms
         self.steps = steps
@@ -267,8 +286,7 @@ class _TinyStream:
         self.fade_in = torch.sin(0.5 * np.pi * torch.linspace(0, 1, self.overlap_frames, device=self.device)).square()
         self.fade_out = 1 - self.fade_in
 
-        reference, _ = librosa.load(reference, sr=self.rate, duration=REFERENCE_SECONDS + 0.05)
-        reference = reference[:self.rate * REFERENCE_SECONDS]
+        reference = _read_reference(reference, self.rate)
         if len(reference) < self.rate // 5 or not np.isfinite(reference).all() or np.max(np.abs(reference)) < 1e-4:
             raise ValueError("Seed-VC Tiny 需要有效的音色参考录音。")
         with torch.inference_mode():
@@ -308,7 +326,7 @@ class _TinyStream:
         # Preserve 20 ms of resampler overlap and the encoder's rolling context.
         buffered = np.concatenate((self.previous_input, samples))
         self.previous_input[:] = samples[-len(self.previous_input):]
-        converted = self.librosa.resample(buffered, orig_sr=RATE, target_sr=FEATURE_RATE)
+        converted = self.resample_input(buffered)
         tail = converted[FEATURE_RATE * FRAME_MS // 1000:]
         block16 = FEATURE_RATE * BLOCK_MS // 1000
         self.source_window[:-block16] = self.source_window[block16:]

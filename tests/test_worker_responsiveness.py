@@ -172,6 +172,7 @@ class WorkerResponsivenessTests(unittest.TestCase):
             mock.call("ssb0009", "gpu"), mock.call("ssb0009"),
         ])
         self.assertEqual(self.worker.send.call_args.args[0]["data"]["mode"], "live")
+        self.assertTrue(self.worker.send.call_args.args[0]["data"]["retryable"])
 
     def test_live_gpu_backlog_releases_gpu_and_recovers_on_cpu(self):
         gpu = mock.Mock()
@@ -191,6 +192,7 @@ class WorkerResponsivenessTests(unittest.TestCase):
             mock.call("ssb0009", "gpu"), mock.call("ssb0009"),
         ])
         self.assertEqual(self.worker.send.call_args.args[0]["data"]["mode"], "live")
+        self.assertTrue(self.worker.send.call_args.args[0]["data"]["retryable"])
 
     def test_retired_commands_are_not_supported(self):
         for operation in ("record", "play", "save", "pitch", "calibrate", "calibration_retry",

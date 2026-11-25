@@ -149,10 +149,10 @@ class Worker:
             return "cpu"
         return requested
 
-    def fallback_to_cpu(self, mode, reason):
+    def fallback_to_cpu(self, mode, reason, *, retryable=False):
         if not self.cancelled.is_set():
             self.send({"event": "compute_fallback", "session_id": self.session_id,
-                       "data": {"mode": mode, "reason": reason}}, reliable=True)
+                       "data": {"mode": mode, "reason": reason, "retryable": retryable}}, reliable=True)
 
     def hello(self, args):
         from voxsolo.shared.release import runtime_identity
@@ -355,7 +355,7 @@ class Worker:
                 return None, device
             log.exception("GPU live warmup failed")
             self.release_live_engine()
-            self.fallback_to_cpu("live", "GPU 实时引擎无法启动")
+            self.fallback_to_cpu("live", "GPU 实时引擎无法启动", retryable=True)
             return self.get_live_engine(voice_id), "cpu"
 
     @staticmethod
@@ -374,7 +374,7 @@ class Worker:
                 raise
             log.exception("GPU live conversion failed")
             self.release_live_engine()
-            self.fallback_to_cpu("live", "GPU 实时推理中断")
+            self.fallback_to_cpu("live", "GPU 实时推理中断", retryable=True)
             self.status("preparing", "正在切换到 CPU")
             self.run_live(args, self.get_live_engine(args.get("voice_id", DEFAULT_VOICE)))
 

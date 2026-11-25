@@ -12,7 +12,7 @@ The build uses the existing Python 3.12 virtual environment. The worker stages S
 
 The first build with speaker extraction needs the pinned WavLM weights and configuration under `.work/meanvc2-speaker-assets`. The fine-tuned checkpoint adds about 1.30 GB. The configuration contains the `cfg` dictionary from Microsoft's original WavLM Large checkpoint. Put the UniSpeech, UniLM and S3PRL license texts in the same build input directory as `UniSpeech-LICENSE.txt`, `UniLM-LICENSE.txt` and `S3PRL-LICENSE.txt`. The product records the model provenance in `licenses/voice-assets.json`.
 
-Both executables and the QML tree come from one source snapshot. Publisher reports include executable identities, model hashes and actual sizes. PyInstaller outputs move into the candidate on the same volume; the candidate lives under dist/.staging/<build-id>/VoxSoloCYF.
+Both executables and the QML tree come from one source snapshot. Before assembling the full candidate, the build compares both frozen entry points and the embedded VoxSolo modules to that snapshot. Publisher reports include executable identities, model hashes and actual sizes. PyInstaller outputs move into the candidate on the same volume; the candidate lives under dist/.staging/<build-id>/VoxSoloCYF.
 
 Verify a candidate or test it from a Chinese path:
 

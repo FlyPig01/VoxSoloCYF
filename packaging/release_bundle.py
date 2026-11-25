@@ -1,7 +1,7 @@
 """Stage, verify and publish a complete VoxSoloCYF release.
 
-Uses only the standard library. No dependency installation, model downloads,
-registry changes, or audio-device access are performed here.
+Uses the standard library except when checking Python archives from PyInstaller.
+This helper does not install dependencies or download models.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import ast
 from datetime import datetime, timezone
 import hashlib
 import json
+import marshal
 import os
 from pathlib import Path, PurePosixPath
 import shutil
@@ -122,6 +123,50 @@ def snapshot_sources(repo: Path, build_root: Path) -> tuple[Path, list[dict]]:
             raise RuntimeError(f"Snapshot copy failed checksum verification: {relative}")
         entries.append(dict(path=relative, bytes=path.stat().st_size, sha256=expected_hash))
     return snapshot, entries
+
+
+def frozen_python_sources(executable: Path, entry_point: str):
+    from PyInstaller.archive.readers import CArchiveReader, PKG_ITEM_PYSOURCE, PKG_ITEM_PYZ
+    from PyInstaller.loader.pyimod01_archive import PYZ_ITEM_MODULE, PYZ_ITEM_PKG
+
+    archive = CArchiveReader(str(executable))
+    if archive.toc.get("main", (None,))[-1] != PKG_ITEM_PYSOURCE:
+        raise ValueError(f"Missing frozen Python entry point: {executable}")
+    yield entry_point, marshal.loads(archive.extract("main"))
+
+    pyz_names = [name for name, entry in archive.toc.items() if entry[-1] == PKG_ITEM_PYZ]
+    if len(pyz_names) != 1:
+        raise ValueError(f"Expected one frozen Python module archive: {executable}")
+    pyz = archive.open_embedded_archive(pyz_names[0])
+    if pyz.toc.get("voxsolo", (None,))[0] != PYZ_ITEM_PKG:
+        raise ValueError(f"Missing frozen voxsolo package: {executable}")
+    for module, (kind, *_) in pyz.toc.items():
+        if module != "voxsolo" and not module.startswith("voxsolo."):
+            continue
+        if kind not in (PYZ_ITEM_MODULE, PYZ_ITEM_PKG):
+            continue
+        path = module.replace(".", "/")
+        suffix = "/__init__.py" if kind == PYZ_ITEM_PKG else ".py"
+        yield f"src/{path}{suffix}", pyz.extract(module)
+
+
+def verify_frozen_python(stage: Path, snapshot: Path) -> dict[str, int]:
+    verified = {}
+    for name, entry_point in (
+        ("VoxSoloCYF.exe", "src/voxsolo/frontend/main.py"),
+        ("worker/VoxSoloWorker.exe", "src/voxsolo/backend/main.py"),
+    ):
+        verified[name] = 0
+        for relative, frozen_code in frozen_python_sources(stage / name, entry_point):
+            source = inside(snapshot, relative)
+            if not source.is_file():
+                raise ValueError(f"Frozen Python missing from source snapshot: {name}: {relative}")
+            expected_code = compile(source.read_bytes(), relative, "exec", dont_inherit=True, optimize=0)
+            # Code object equality includes nested code and ignores the embedded source filename.
+            if frozen_code != expected_code:
+                raise ValueError(f"Frozen Python differs from source snapshot: {name}: {relative}")
+            verified[name] += 1
+    return verified
 
 
 def prepare(repo: Path, version: str, build_root: Path, dist: Path) -> dict:
@@ -508,7 +553,8 @@ $scanResult | ConvertTo-Json -Depth 6 -Compress
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "stage-models", "finalize", "validate", "publish", "update", "security", "check"))
+    parser.add_argument("action", choices=("prepare", "check-frozen-python", "stage-models", "finalize", "validate",
+                                           "publish", "update", "security", "check"))
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--root", type=Path)
     parser.add_argument("--candidate", type=Path)
@@ -521,6 +567,10 @@ def main() -> None:
     target = (args.root or repo / "dist" / PRODUCT).resolve()
     if args.action == "prepare":
         value = prepare(repo, args.product_version, build_root, repo / "dist")
+    elif args.action == "check-frozen-python":
+        verified = verify_frozen_python(args.candidate.resolve() if args.candidate else target,
+                                         build_root / "snapshot")
+        value = {"frozen_python_verified": verified}
     elif args.action == "stage-models":
         stage_models(args.candidate.resolve(), repo, args.asset_lock or repo / "locks/voice-models.json")
         value = {"models_staged": str(args.candidate)}

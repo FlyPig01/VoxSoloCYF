@@ -248,6 +248,30 @@ class ReleaseTransactions(unittest.TestCase):
         self.assertEqual(release.protocol_version(snapshot), 1)
         self.assertTrue(any(item["path"].endswith("secure_pipe.py") for item in entries))
 
+    def test_frozen_python_rejects_stale_code_from_same_snapshot_path(self):
+        stage = self.root / "candidate"
+        snapshot = self.root / "snapshot"
+        module = "src/voxsolo/shared/example.py"
+        files = ("src/voxsolo/frontend/main.py", "src/voxsolo/backend/main.py", module)
+        old_source = "def enabled():\n    return False\n"
+        for relative in files:
+            path = snapshot / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(old_source, encoding="utf-8")
+
+        def archived_sources(executable, entry_point):
+            code = compile(old_source, "frozen.py", "exec", dont_inherit=True, optimize=0)
+            yield entry_point, code
+            if executable.name == "VoxSoloWorker.exe":
+                yield module, code
+
+        with mock.patch.object(release, "frozen_python_sources", archived_sources):
+            self.assertEqual(release.verify_frozen_python(stage, snapshot),
+                             {"VoxSoloCYF.exe": 1, "worker/VoxSoloWorker.exe": 2})
+            (snapshot / module).write_text("def enabled():\n    return True\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"VoxSoloWorker\.exe: src/voxsolo/shared/example\.py"):
+                release.verify_frozen_python(stage, snapshot)
+
 
 if __name__ == "__main__":
     unittest.main()

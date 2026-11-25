@@ -636,6 +636,10 @@
 <context>
     <name>VoxSoloCYF</name>
     <message>
+        <source>已切换到 CPU。选择 GPU 可重试。</source>
+        <translation>Switched to CPU. Select GPU to try again.</translation>
+    </message>
+    <message>
         <source>正在导入音色并生成 CPU 特征</source>
         <translation>Importing voice and generating CPU features</translation>
     </message>

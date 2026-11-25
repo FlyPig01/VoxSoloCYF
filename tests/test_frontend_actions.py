@@ -278,15 +278,37 @@ class FrontendActionTests(unittest.TestCase):
         self.bridge._command.assert_not_called()
 
     def test_live_gpu_fallback_updates_notice_and_keeps_file_on_gpu(self):
-        bridge = self.bridge
-        bridge._connected = True
+        bridge = StudioBridge(Path(self.directory.name))
+        self.addCleanup(bridge.deleteLater)
+        bridge._connected = bridge._devices_ready = True
+        bridge._capabilities["live_conversion"] = True
+        bridge._input, bridge._output, bridge._cable = 2, 3, 4
+        bridge._state = "idle"
+        bridge._restore_voices({"voices": [{"id": "ssb0009", "name": "音色 A", "cpu": True, "gpu": True}]})
+        bridge._command = Mock(return_value=True)
         self.assertEqual((bridge.liveCompute, bridge.fileCompute), ("gpu", "gpu"))
+        bridge.useConverted()
+        bridge._on_message({"event": "status", "data": {"state": "running", "operation": "start"}})
         bridge._on_message({"event": "compute_fallback", "data": {
-            "mode": "live", "reason": "GPU 实时引擎无法启动",
+            "mode": "live", "reason": "GPU 实时推理中断", "retryable": True,
         }})
         self.assertEqual((bridge.liveCompute, bridge.fileCompute), ("cpu", "gpu"))
         self.assertIn("已自动切换到 CPU", bridge.liveComputeNotice)
-        self.assertIn("GPU 实时引擎无法启动", bridge.liveComputeNotice)
+        bridge.setLiveCompute("gpu")
+        self.assertEqual(bridge.liveCompute, "cpu")
+        bridge._on_message({"event": "status", "data": {
+            "state": "preparing", "operation": "start", "message": "正在切换到 CPU",
+        }})
+        self.assertEqual(bridge.routeStatus, "正在切换到 CPU")
+        bridge._on_message({"event": "status", "data": {"state": "running", "operation": "start"}})
+        bridge.stopOutput()
+        bridge._on_message({"event": "status", "data": {"state": "idle", "operation": ""}})
+        self.assertIn("选择 GPU 可重试", bridge.liveComputeNotice)
+        self.assertEqual(bridge.liveCompute, "cpu")
+        bridge.setLiveCompute("gpu")
+        self.assertEqual(bridge.liveComputeNotice, "")
+        bridge.useConverted()
+        self.assertEqual(bridge._command.call_args.args[1]["compute_device"], "gpu")
 
     def test_first_connection_with_no_gpu_selects_cpu_and_explains_why(self):
         bridge = self.bridge
@@ -303,6 +325,8 @@ class FrontendActionTests(unittest.TestCase):
         self.assertEqual((bridge.liveCompute, bridge.fileCompute), ("cpu", "cpu"))
         self.assertEqual(bridge.liveEngine, "CPU · MeanVC 2")
         self.assertIn("未检测到可用的 NVIDIA GPU 或驱动", bridge.fileComputeNotice)
+        bridge.setLiveCompute("gpu")
+        self.assertEqual(bridge.liveCompute, "cpu")
 
 
 if __name__ == "__main__":

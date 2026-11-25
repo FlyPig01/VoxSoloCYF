@@ -162,6 +162,8 @@ try {
         }
         Remove-BuildDirectory $componentStage
     }
+    Invoke-ReleaseHelper @('check-frozen-python', '--repo', $projectRoot, '--candidate', $stage) |
+        ConvertTo-Json | Write-Host
     Copy-Item -LiteralPath (Join-Path $snapshot 'ui') -Destination (Join-Path $stage 'ui') -Recurse
     $iconPreview = Join-Path $stage 'ui/assets/app-icon-preview.png'
     if (Test-Path -LiteralPath $iconPreview -PathType Leaf) { Remove-Item -LiteralPath $iconPreview }
