@@ -79,14 +79,6 @@ class _BaseModels:
     vocoder: object
 
 
-@dataclass(frozen=True)
-class _BaseReference:
-    mel: object
-    f0: object
-    style: object
-    condition: object
-
-
 class _Cancelled(Exception):
     pass
 
@@ -197,7 +189,6 @@ class SeedVcEngine:
         self.paths = paths
         self.sentence_mode = sentence_mode
         self._models: _BaseModels | None = None
-        self._reference_cache: tuple[tuple[Path, int, int], _BaseReference] | None = None
         self.last_pitch_tenths: int | None = None
 
     @property
@@ -215,13 +206,12 @@ class SeedVcEngine:
         return not cancel.is_set()
 
     def reset(self):
-        self._reference_cache = None
+        """No streaming state to clear; kept for the live engine interface."""
 
     def restore_threads(self):
         """Base conversion restores its own torch thread count."""
 
     def unload(self):
-        self.reset()
         if self._models is not None:
             import torch
 
@@ -318,6 +308,11 @@ class SeedVcEngine:
         import librosa
         import torch
 
+        target, _ = librosa.load(reference, sr=_MODEL_RATE, duration=_REFERENCE_SECONDS)
+        if cancel.is_set():
+            return None
+        if len(target) < _MODEL_RATE // 5 or not np.isfinite(target).all() or np.max(np.abs(target)) < 1e-4:
+            raise ValueError("Seed-VC v1 Base 需要有效的音色参考录音。")
         model_pcm = librosa.resample(pcm.astype(np.float32, copy=False), orig_sr=sample_rate, target_sr=_MODEL_RATE)
         if len(model_pcm) < _MODEL_RATE // 10:
             model_pcm = np.pad(model_pcm, (0, _MODEL_RATE // 10 - len(model_pcm)))
@@ -327,7 +322,7 @@ class SeedVcEngine:
         torch.set_num_threads(1)
         try:
             with torch.random.fork_rng(devices=[torch.cuda.current_device()]), torch.inference_mode():
-                result = self._render(torch, model_pcm, reference, pitch, cancel, report)
+                result = self._render(torch, model_pcm, target, pitch, cancel, report)
         except _Cancelled:
             # Cancellation can skip the CPU copy that normally waits for CUDA work.
             torch.cuda.current_stream().synchronize()
@@ -366,7 +361,9 @@ class SeedVcEngine:
         _check_cancel(cancel)
         # The input may be a read-only buffer owned by the file decoding session.
         audio = torch.tensor(model_pcm, device="cuda")
+        prompt = torch.from_numpy(reference).cuda()
         source16 = torchaudio.functional.resample(audio, _MODEL_RATE, _FEATURE_RATE)
+        prompt16 = torchaudio.functional.resample(prompt, _MODEL_RATE, _FEATURE_RATE)
         overlap = _ENCODER_OVERLAP_SECONDS * _FEATURE_RATE
         window = _CONTEXT_SECONDS * _FEATURE_RATE
         encoded = []
@@ -377,52 +374,26 @@ class SeedVcEngine:
             content = self._encode(source16[start:start + window])
             encoded.append(content[:, overlap // _WHISPER_HOP if start else 0:])
             report(0.15 * min(start + window, source16.numel()) / source16.numel())
-        prompt = self._reference_features(torch, reference, cancel)
-        source_f0 = _infer_f0(torch, models.rmvpe, source16, cancel)
         _check_cancel(cancel)
-        shifted_f0 = _align_pitch(source_f0, prompt.f0, pitch)
-        self.last_pitch_tenths = (
-            _auto_pitch_tenths(source_f0, prompt.f0) if pitch.mode == "auto" else None
-        )
-        # The official reflected STFT yields one mel frame per full hop in the source.
-        condition = models.regulator(torch.cat(encoded, dim=1), audio.numel() // _MEL_HOP, shifted_f0)
-        report(0.25)
-        return self._synthesize(torch, condition, prompt.condition, prompt.mel, prompt.style, cancel, report)
-
-    def _reference_features(self, torch, reference: Path, cancel: Event) -> _BaseReference:
-        _check_cancel(cancel)
-        key = None
-        if self.sentence_mode:
-            stat = reference.stat()
-            key = (reference, stat.st_mtime_ns, stat.st_size)
-            if self._reference_cache is not None and self._reference_cache[0] == key:
-                return self._reference_cache[1]
-        features = self._prepare_reference(torch, reference, cancel)
-        _check_cancel(cancel)
-        if key is not None:
-            self._reference_cache = (key, features)
-        return features
-
-    def _prepare_reference(self, torch, reference: Path, cancel: Event) -> _BaseReference:
-        import librosa
-        import torchaudio
-
-        samples, _ = librosa.load(reference, sr=_MODEL_RATE, duration=_REFERENCE_SECONDS)
-        _check_cancel(cancel)
-        if len(samples) < _MODEL_RATE // 5 or not np.isfinite(samples).all() or np.max(np.abs(samples)) < 1e-4:
-            raise ValueError("Seed-VC v1 Base 需要有效的音色参考录音。")
-        models = self._models
-        prompt = torch.from_numpy(samples).cuda()
-        prompt16 = torchaudio.functional.resample(prompt, _MODEL_RATE, _FEATURE_RATE)
-        content = self._encode(prompt16)
-        mel = models.mel(prompt[None])
+        prompt_content = self._encode(prompt16)
+        prompt_mel = models.mel(prompt[None])
         fbank = torchaudio.compliance.kaldi.fbank(
             prompt16[None], num_mel_bins=80, dither=0, sample_frequency=_FEATURE_RATE,
         )
         style = models.speaker((fbank - fbank.mean(dim=0, keepdim=True))[None])
-        f0 = _infer_f0(torch, models.rmvpe, prompt16, cancel)
-        condition = models.regulator(content, mel.shape[-1], f0)
-        return _BaseReference(mel, f0, style, condition)
+        prompt_f0 = _infer_f0(torch, models.rmvpe, prompt16, cancel)
+        source_f0 = _infer_f0(torch, models.rmvpe, source16, cancel)
+        _check_cancel(cancel)
+        shifted_f0 = _align_pitch(source_f0, prompt_f0, pitch)
+        self.last_pitch_tenths = (
+            _auto_pitch_tenths(source_f0, prompt_f0) if pitch.mode == "auto" else None
+        )
+        prompt_frames = prompt_mel.shape[-1]
+        prompt_condition = models.regulator(prompt_content, prompt_frames, prompt_f0)
+        # The official reflected STFT yields one mel frame per full hop in the source.
+        condition = models.regulator(torch.cat(encoded, dim=1), audio.numel() // _MEL_HOP, shifted_f0)
+        report(0.25)
+        return self._synthesize(torch, condition, prompt_condition, prompt_mel, style, cancel, report)
 
     def _synthesize(self, torch, condition, prompt_condition, prompt_mel, style, cancel, report):
         models = self._models
