@@ -296,7 +296,7 @@ def main():
     parser.add_argument("--bundle", type=Path, default=ROOT / "dist/VoxSoloCYF")
     parser.add_argument("--voice")
     parser.add_argument("--route", choices=("cpu", "gpu"), required=True)
-    parser.add_argument("--right-ms", type=int, choices=(20, 40, 60), default=20)
+    parser.add_argument("--right-ms", type=int, choices=(20, 40, 60, 80), default=20)
     parser.add_argument("--preroll-ms", type=int, choices=(80, 120), default=120)
     parser.add_argument("--prime-ms", type=int)
     parser.add_argument("--hold-ms", type=int)

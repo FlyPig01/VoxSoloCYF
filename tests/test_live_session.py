@@ -43,6 +43,21 @@ class LiveSessionTests(TestCase):
         self.engine.memory_stats.return_value = {}
         self.session = LiveSession(self.audio, self.engine, 160, Event(), Mock())
 
+    def test_gpu_session_requests_cpu_fallback_for_backlog_or_dropped_input(self):
+        gpu_engine = SimpleNamespace(fallback_on_block_overrun=True, process=Mock())
+        session = LiveSession(self.audio, gpu_engine, 320, Event(), Mock())
+
+        self.assertFalse(session._gpu_backlog_requires_fallback(600))
+        session.input.write(np.zeros(session.frames * 2, dtype=np.float32))
+        self.assertFalse(session._gpu_backlog_requires_fallback(400))
+        self.assertTrue(session._gpu_backlog_requires_fallback(401))
+        session.input.write(np.zeros(session.frames * 2, dtype=np.float32))
+        self.assertTrue(session._gpu_backlog_requires_fallback(330))
+
+        cpu_session = LiveSession(self.audio, SimpleNamespace(process=Mock()), 120, Event(), Mock())
+        cpu_session.input.write(np.zeros(cpu_session.frames * 4, dtype=np.float32))
+        self.assertFalse(cpu_session._gpu_backlog_requires_fallback(1_000))
+
     def test_conversion_failure_mutes_pending_output_before_releasing_devices(self):
         def ready():
             self.audio.push(np.full(self.session.frames * 3, 0.2, dtype=np.float32), False)

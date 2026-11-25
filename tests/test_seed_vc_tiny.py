@@ -1,15 +1,30 @@
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 import numpy as np
 
-from voxsolo.backend.engines.seed_vc_tiny import _TinyStream
+from voxsolo.backend.engines.seed_vc_tiny import (
+    BLOCK_MS, RATE, RIGHT_MS, STEPS, SeedVcTinyEngine, SeedVcTinyPaths, _TinyStream,
+)
 from voxsolo.backend.engines.tiny_output_protection import TinyOutputProtection
 
 
 class SeedVcTinyTests(unittest.TestCase):
+    def test_production_quality_preset_has_aligned_stream_and_startup_buffers(self):
+        paths = SeedVcTinyPaths(Path("runtime"), Path("weights"))
+        engine = SeedVcTinyEngine(paths, Path("reference.wav"))
+
+        self.assertEqual((BLOCK_MS, STEPS, RIGHT_MS), (320, 20, 80))
+        self.assertEqual(engine.block_ms, 320)
+        self.assertEqual((engine.steps, engine.right_ms), (20, 80))
+        self.assertEqual(engine.frames, RATE * 320 // 1000)
+        self.assertEqual(engine.output_prime_ms, 320)
+        self.assertEqual(engine.output_hold_ms, 340)
+        self.assertEqual(engine.output_capacity_ms, 960)
+
     def test_output_protection_preserves_weak_onset_and_limits_across_blocks(self):
-        block = 8640
+        block = RATE * BLOCK_MS // 1000
         samples = np.arange(3 * block)
         tone = np.sin(2 * np.pi * samples / 120).astype(np.float32)
         source = np.zeros_like(tone)

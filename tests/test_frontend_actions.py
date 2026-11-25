@@ -146,25 +146,20 @@ class FrontendActionTests(unittest.TestCase):
         result = {"inputs": [], "outputs": [], "cable": 4,
                   "virtual_microphone": {"name": "CABLE Output", "endpoint_id": "cable"}}
 
-        for matches, ready, label in (
-            ((), False, "Windows 默认麦克风尚未指向虚拟麦克风"),
-            (("communications",), False, "Windows 只有部分默认麦克风用途指向虚拟麦克风"),
-            (("console", "multimedia", "communications"), True,
-             "Windows 普通录音和通话的默认麦克风均为虚拟麦克风"),
+        for matches, windows_hint in (
+            ((), "Windows 默认：其他设备"),
+            (("communications",), "Windows 默认：部分用途为虚拟麦克风"),
+            (("console", "multimedia", "communications"), "Windows 默认：已设为虚拟麦克风"),
         ):
             bridge._pending[1] = ("list_devices", 0)
             defaults = {role: {"endpoint_id": "cable" if role in matches else "mic"}
                         for role in ("console", "multimedia", "communications")}
             bridge._on_message({"id": 1, "ok": True, "result": {**result, "default_capture": defaults}})
-            self.assertEqual(bridge.externalInputReady, ready)
-            self.assertEqual(bridge.externalInputStatus, label)
+            self.assertEqual(bridge.externalInputReady,
+                             matches == ("console", "multimedia", "communications"))
+            self.assertEqual(bridge.externalInputStatus, "CABLE Output")
+            self.assertEqual(bridge.virtualMicrophoneSetupHint, windows_hint)
             self.assertEqual(bridge.defaultCaptureReadable, True)
-            if not matches:
-                self.assertIn("分别设为默认设备和默认通信设备", bridge.virtualMicrophoneSetupHint)
-            elif matches == ("communications",):
-                self.assertIn("普通录音还未设好", bridge.virtualMicrophoneSetupHint)
-            if ready:
-                self.assertEqual(bridge.virtualMicrophoneSetupHint, "")
 
     def test_default_input_names_and_role_query_failures_are_distinguished(self):
         bridge = self.bridge
@@ -193,9 +188,10 @@ class FrontendActionTests(unittest.TestCase):
             "default_capture": {}, "default_capture_error": True,
         }})
         self.assertFalse(bridge.defaultCaptureReadable)
-        self.assertEqual(bridge.externalInputStatus, "暂时无法确认 Windows 默认麦克风")
+        self.assertFalse(bridge.externalInputReady)
+        self.assertEqual(bridge.externalInputStatus, "CABLE Output")
         self.assertEqual(bridge.defaultCaptureMultimediaName, "暂时无法读取")
-        self.assertEqual(bridge.virtualMicrophoneSetupHint, "")
+        self.assertEqual(bridge.virtualMicrophoneSetupHint, "Windows 默认：状态暂不可读")
 
     def test_startup_overlay_state_is_separate_from_runtime_errors(self):
         bridge = StudioBridge(Path(self.directory.name))

@@ -70,6 +70,12 @@ class LiveSession:
                 and sum(self.drift_breaches) >= ceil(self.drift_budget_window / 4)):
             self.engine.limit_pitch_drift()
 
+    def _gpu_backlog_requires_fallback(self, elapsed_ms):
+        return (getattr(self.engine, "fallback_on_block_overrun", False) is True
+                and (self.input.dropped > 0 or (
+                    elapsed_ms > self.block_ms * 1.25 and self.input.available >= self.frames * 2
+                )))
+
     def _mute_and_drain(self):
         for _, sink in self.outputs:
             sink.muted = True
@@ -123,6 +129,8 @@ class LiveSession:
                         np.clip(result, -1.0, 1.0, out=result)
                         elapsed_ms = (perf_counter() - started) * 1000
                         self.durations.append(elapsed_ms)
+                        if self._gpu_backlog_requires_fallback(elapsed_ms):
+                            raise RuntimeError("GPU 实时处理跟不上音频输入，已请求切换到 CPU。")
                         self._check_pitch_budget(elapsed_ms)
                         self.blocks += 1
                         if len(result):

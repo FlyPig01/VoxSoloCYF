@@ -13,14 +13,14 @@ from .tiny_output_protection import TinyOutputProtection
 RATE = 48000
 FEATURE_RATE = 16000
 FRAME_MS = 20
-BLOCK_MS = 180
+BLOCK_MS = 320
 OVERLAP_MS = 40
 SEARCH_MS = 20
-RIGHT_MS = 20
+RIGHT_MS = 80
 ENCODER_HISTORY_MS = 2500
 DIT_HISTORY_MS = 500
 REFERENCE_SECONDS = 3
-STEPS = 10
+STEPS = 20
 GUIDANCE = 0.7
 SOURCE_NORMALIZATION_RMS_FLOOR = 0.003
 WAV2VEC_NORMALIZATION_EPSILON = 1e-7
@@ -157,15 +157,17 @@ class SeedVcTinyEngine:
     sample_rate = RATE
     block_ms = BLOCK_MS
     variable_output = True
-    output_prime_ms = BLOCK_MS + 50
+    fallback_on_block_overrun = True
+    output_prime_ms = BLOCK_MS
     output_capacity_ms = BLOCK_MS * 3
+    output_hold_ms = 340
     frames = RATE * BLOCK_MS // 1000
     overlap_frames = RATE * OVERLAP_MS // 1000
     search_frames = RATE * SEARCH_MS // 1000
 
     def __init__(self, paths: SeedVcTinyPaths, reference: Path, *, right_ms: int = RIGHT_MS,
                  steps: int = STEPS, protection_preroll_ms: int = 120):
-        if type(right_ms) is not int or right_ms not in (20, 40, 60) or type(steps) is not int or steps not in (10, 12):
+        if type(right_ms) is not int or right_ms not in (20, 40, 60, 80) or type(steps) is not int or steps not in (10, 12, 16, 20):
             raise ValueError("Seed-VC Tiny 实时配置无效。")
         self.paths = paths
         self.reference = reference

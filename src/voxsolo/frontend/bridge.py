@@ -1034,33 +1034,22 @@ class StudioBridge(QObject):
     @Property(str, notify=changed)
     def externalInputStatus(self) -> str:
         if not self._devices_ready:
-            return tr("正在检查 Windows 麦克风…")
+            return tr("正在检测虚拟麦克风…")
         if self._cable is None:
             return tr("未检测到可用的虚拟麦克风")
-        if not self._default_capture_readable:
-            return tr("暂时无法确认 Windows 默认麦克风")
-        if self.externalInputReady:
-            return tr("Windows 普通录音和通话的默认麦克风均为虚拟麦克风")
-        if self._virtual_microphone_default_roles:
-            return tr("Windows 只有部分默认麦克风用途指向虚拟麦克风")
-        return tr("Windows 默认麦克风尚未指向虚拟麦克风")
+        return self._virtual_microphone_name or tr("虚拟麦克风")
 
     @Property(str, notify=changed)
     def virtualMicrophoneSetupHint(self) -> str:
-        if (not self._devices_ready or self._cable is None or not self._default_capture_readable
-                or self.externalInputReady):
+        if not self._devices_ready or self._cable is None:
             return ""
-        voice_device = self._virtual_microphone_name or tr("虚拟麦克风")
-        roles = self._virtual_microphone_default_roles
-        if roles == {"communications"}:
-            hint = tr("通话默认已设好。普通录音还未设好，右键 %1，选「设置为默认设备」。")
-        elif roles == {"console", "multimedia"}:
-            hint = tr("普通录音默认已设好。通话还未设好，右键 %1，选「设置为默认通信设备」。")
-        elif not roles:
-            hint = tr("普通录音和通话默认都未设好。右键 %1，分别设为默认设备和默认通信设备。")
-        else:
-            hint = tr("上方仍显示其他设备的项目，需要改为 %1。")
-        return hint.replace("%1", voice_device)
+        if not self._default_capture_readable:
+            return tr("Windows 默认：状态暂不可读")
+        if self.externalInputReady:
+            return tr("Windows 默认：已设为虚拟麦克风")
+        if self._virtual_microphone_default_roles:
+            return tr("Windows 默认：部分用途为虚拟麦克风")
+        return tr("Windows 默认：其他设备")
 
     @Property(bool, notify=changed)
     def canConfigureVirtualMicrophone(self) -> bool:

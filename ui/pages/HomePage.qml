@@ -323,7 +323,7 @@ Item {
                                         Layout.preferredWidth: 8
                                         Layout.preferredHeight: 8
                                         radius: 4
-                                        color: page.vm.externalInputReady ? T.Theme.accent : T.Theme.warning
+                                        color: page.vm.cableDevice >= 0 ? T.Theme.accent : T.Theme.warning
                                     }
                                 }
                                 Text {
@@ -331,65 +331,27 @@ Item {
                                     Layout.fillWidth: true
                                     text: page.vm.externalInputStatus
                                     textFormat: Text.PlainText
-                                    color: T.Theme.secondary
-                                    font.pixelSize: T.Theme.fontBody
+                                    color: page.vm.cableDevice >= 0 ? T.Theme.text : T.Theme.warning
+                                    font.pixelSize: T.Theme.fontBody + 1
+                                    font.weight: Font.DemiBold
                                     wrapMode: Text.Wrap
                                 }
-                                RowLayout {
+                                Text {
                                     Layout.fillWidth: true
-                                    spacing: T.Theme.spaceSmall
-                                    Text {
-                                        text: qsTr("普通录音")
-                                        color: T.Theme.muted
-                                        font.pixelSize: T.Theme.fontCaption
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: page.vm.defaultCaptureMultimediaName
-                                        textFormat: Text.PlainText
-                                        color: T.Theme.secondary
-                                        font.pixelSize: T.Theme.fontCaption
-                                        elide: Text.ElideMiddle
-                                    }
-                                    Text {
-                                        text: qsTr("通话")
-                                        color: T.Theme.muted
-                                        font.pixelSize: T.Theme.fontCaption
-                                    }
-                                    Text {
-                                        Layout.maximumWidth: mainColumn.width * 0.34
-                                        text: page.vm.defaultCaptureCommunicationsName
-                                        textFormat: Text.PlainText
-                                        color: T.Theme.secondary
-                                        font.pixelSize: T.Theme.fontCaption
-                                        elide: Text.ElideMiddle
-                                    }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    visible: page.vm.defaultCaptureOrdinaryRolesDiffer
-                                    spacing: T.Theme.spaceSmall
-                                    Text {
-                                        text: qsTr("语音命令 / 游戏")
-                                        color: T.Theme.muted
-                                        font.pixelSize: T.Theme.fontCaption
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: page.vm.defaultCaptureConsoleName
-                                        textFormat: Text.PlainText
-                                        color: T.Theme.secondary
-                                        font.pixelSize: T.Theme.fontCaption
-                                        elide: Text.ElideMiddle
-                                    }
+                                    visible: page.vm.cableDevice >= 0
+                                    text: qsTr("应用内设置 · 在录音设备中选择上方设备。")
+                                    color: T.Theme.text
+                                    font.pixelSize: T.Theme.fontBody
+                                    font.weight: Font.DemiBold
+                                    wrapMode: Text.Wrap
                                 }
                                 Text {
-                                    visible: page.vm.virtualMicrophoneSetupHint.length > 0
                                     Layout.fillWidth: true
-                                    text: page.vm.virtualMicrophoneSetupHint
-                                    textFormat: Text.PlainText
-                                    color: T.Theme.warning
-                                    font.pixelSize: T.Theme.fontCaption
+                                    visible: page.vm.cableDevice >= 0
+                                    text: qsTr("Windows 设置 · 应用使用系统默认时，在「录制」页将上方设备设为默认设备和默认通信设备。")
+                                    color: T.Theme.text
+                                    font.pixelSize: T.Theme.fontBody
+                                    font.weight: Font.DemiBold
                                     wrapMode: Text.Wrap
                                 }
                                 RowLayout {
@@ -398,7 +360,7 @@ Item {
                                     StudioButton {
                                         objectName: "virtualMicrophoneSetupButton"
                                         visible: page.vm.cableDevice >= 0
-                                        text: qsTr("设置 Windows 麦克风")
+                                        text: qsTr("打开 Windows 录制设置")
                                         iconName: "settings"
                                         compact: true
                                         onClicked: page.vm.openWindowsSoundSettings()
@@ -427,25 +389,21 @@ Item {
                                     Item { Layout.fillWidth: true }
                                 }
                                 Text {
+                                    visible: page.vm.virtualMicrophoneSetupHint.length > 0
+                                    Layout.fillWidth: true
+                                    text: page.vm.virtualMicrophoneSetupHint
+                                    textFormat: Text.PlainText
+                                    color: page.vm.externalInputReady ? T.Theme.accent : T.Theme.warning
+                                    font.pixelSize: T.Theme.fontLabel
+                                    font.weight: Font.DemiBold
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
                                     visible: page.vm.virtualMicrophoneResult.length > 0
                                     Layout.fillWidth: true
                                     text: page.vm.virtualMicrophoneResult
                                     textFormat: Text.PlainText
                                     color: T.Theme.secondary
-                                    font.pixelSize: T.Theme.fontCaption
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: qsTr("使用系统默认麦克风的应用会跟随上方设置。单独指定过麦克风的应用需改为“系统默认”。")
-                                    color: T.Theme.muted
-                                    font.pixelSize: T.Theme.fontCaption
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: qsTr("停止变声后，虚拟麦克风不再输出。需要原声时，在 Windows 录制设备中切回实体麦克风。")
-                                    color: T.Theme.muted
                                     font.pixelSize: T.Theme.fontCaption
                                     wrapMode: Text.Wrap
                                 }
