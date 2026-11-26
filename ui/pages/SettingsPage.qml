@@ -13,6 +13,69 @@ Item {
         var value = vm.stats[key];
         return value === undefined || value === null ? "—" : Number(value).toFixed(digits || 0);
     }
+    function keyName(key) {
+        if (key >= Qt.Key_F1 && key <= Qt.Key_F12)
+            return "F" + (key - Qt.Key_F1 + 1);
+        if (key >= Qt.Key_A && key <= Qt.Key_Z)
+            return String.fromCharCode(key);
+        if (key >= Qt.Key_0 && key <= Qt.Key_9)
+            return String.fromCharCode(key);
+        if (key === Qt.Key_Space) return "SPACE";
+        if (key === Qt.Key_Tab) return "TAB";
+        if (key === Qt.Key_CapsLock) return "CAPSLOCK";
+        return "";
+    }
+
+    Dialog {
+        id: keyDialog
+        modal: true
+        title: qsTr("设置 GPU 发言键")
+        width: 380
+        closePolicy: Popup.CloseOnEscape
+        onOpened: {
+            keyStatus.text = qsTr("请按下想用的键");
+            keyCapture.forceActiveFocus();
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                id: keyStatus
+                text: qsTr("请按下想用的键")
+                color: T.Theme.text
+                font.pixelSize: T.Theme.fontBody
+                font.weight: Font.DemiBold
+            }
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("支持 F1–F12、字母、数字、空格、Tab、CapsLock；Esc 取消。")
+                color: T.Theme.secondary
+                font.pixelSize: T.Theme.fontMeta
+                wrapMode: Text.Wrap
+            }
+            Item {
+                id: keyCapture
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                focus: true
+                Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_Escape) {
+                        event.accepted = true;
+                        keyDialog.close();
+                        return;
+                    }
+                    var name = page.keyName(event.key);
+                    if (name.length === 0) {
+                        keyStatus.text = qsTr("这个键不支持，请换一个");
+                        event.accepted = true;
+                        return;
+                    }
+                    page.vm.setPttKey(name);
+                    event.accepted = true;
+                    keyDialog.close();
+                }
+            }
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent; spacing: 22
@@ -89,19 +152,34 @@ Item {
                         }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
-                            TextField {
-                                id: pttKeyField
-                                objectName: "pttKeyField"
-                                Layout.preferredWidth: 180
-                                text: page.vm.pttKey
-                                placeholderText: "F8"
-                                selectByMouse: true
-                                enabled: page.adjustable
-                                onEditingFinished: page.vm.setPttKey(text)
+                            Rectangle {
+                                id: pttKeyButton
+                                objectName: "pttKeyButton"
+                                Layout.preferredWidth: 132
+                                Layout.preferredHeight: 38
+                                radius: 8
+                                color: pttKeyMouse.containsMouse && page.adjustable ? T.Theme.accentTint : T.Theme.subtle
+                                border.color: pttKeyMouse.containsMouse && page.adjustable ? T.Theme.accent : T.Theme.strongBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: page.vm.pttKey
+                                    color: T.Theme.text
+                                    font.pixelSize: T.Theme.fontBody
+                                    font.weight: Font.DemiBold
+                                }
+                                MouseArea {
+                                    id: pttKeyMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: page.adjustable
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: keyDialog.open()
+                                }
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: qsTr("按住这个键开始录音，松开后 GPU 用 Base 整段转换，再自动送出。这个键不会被 VoxSolo 拦截，游戏也会收到；请不要和游戏或 VRChat 的发言键设为同一个。")
+                                text: qsTr("点左侧按键，按下想用的键；按住它说话，松开后自动转换。不要和游戏或 VRChat 的发言键设为同一个。")
                                 color: T.Theme.secondary
                                 font.pixelSize: T.Theme.fontMeta
                                 wrapMode: Text.Wrap
