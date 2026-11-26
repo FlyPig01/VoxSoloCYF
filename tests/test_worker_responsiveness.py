@@ -158,42 +158,6 @@ class WorkerResponsivenessTests(unittest.TestCase):
         self.assertEqual(self.events[-1][1]["state"], "preparing")
         self.assertIsInstance(self.events[-1][1]["state"], str)
 
-    def test_live_cuda_failure_releases_gpu_and_recovers_on_cpu(self):
-        gpu = mock.Mock()
-        cpu = mock.Mock()
-        self.worker.gpu_reason = ""
-        self.worker.get_live_engine = mock.Mock(side_effect=[gpu, cpu])
-        self.worker.run_live = mock.Mock(side_effect=[RuntimeError("CUDA error: device lost"), None])
-        self.worker.send = mock.Mock()
-        self.worker.current_state = WorkerState.RUNNING
-        self.worker.live({**self.start_args, "compute_device": "gpu"})
-        self.assertEqual(self.worker.run_live.call_args.args[1], cpu)
-        self.assertEqual(self.worker.get_live_engine.call_args_list, [
-            mock.call("ssb0009", "gpu"), mock.call("ssb0009"),
-        ])
-        self.assertEqual(self.worker.send.call_args.args[0]["data"]["mode"], "live")
-        self.assertTrue(self.worker.send.call_args.args[0]["data"]["retryable"])
-
-    def test_live_gpu_backlog_releases_gpu_and_recovers_on_cpu(self):
-        gpu = mock.Mock()
-        cpu = mock.Mock()
-        self.worker.gpu_reason = ""
-        self.worker.get_live_engine = mock.Mock(side_effect=[gpu, cpu])
-        self.worker.run_live = mock.Mock(side_effect=[
-            RuntimeError("GPU 实时处理跟不上音频输入，已请求切换到 CPU。"), None,
-        ])
-        self.worker.send = mock.Mock()
-        self.worker.current_state = WorkerState.RUNNING
-
-        self.worker.live({**self.start_args, "compute_device": "gpu"})
-
-        self.assertEqual(self.worker.run_live.call_args.args[1], cpu)
-        self.assertEqual(self.worker.get_live_engine.call_args_list, [
-            mock.call("ssb0009", "gpu"), mock.call("ssb0009"),
-        ])
-        self.assertEqual(self.worker.send.call_args.args[0]["data"]["mode"], "live")
-        self.assertTrue(self.worker.send.call_args.args[0]["data"]["retryable"])
-
     def test_retired_commands_are_not_supported(self):
         for operation in ("record", "play", "save", "pitch", "calibrate", "calibration_retry",
                           "calibration_play", "calibration_confirm", "calibration_discard", "calibration_reset"):

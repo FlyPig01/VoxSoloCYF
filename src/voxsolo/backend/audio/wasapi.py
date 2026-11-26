@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import ctypes
 import logging
+from time import monotonic
 
 import sounddevice as sd
 
@@ -90,20 +91,24 @@ class WasapiAudio:
             raise ValueError("所选音频设备已断开，请刷新设备列表")
 
     @contextmanager
-    def capture(self, device, consume):
+    def capture(self, device, consume, *, timestamped=False):
         with com_apartment():
-            with self._capture(device, consume) as stream:
+            with self._capture(device, consume, timestamped) as stream:
                 yield stream
 
     @contextmanager
-    def _capture(self, device, consume):
+    def _capture(self, device, consume, timestamped=False):
         self._validate(device, "input")
         selected = sd.query_devices(device)
         if selected["name"].upper().startswith("CABLE"):
             raise ValueError("请选择实体麦克风，不能将虚拟音频线作为输入")
 
         def callback(data, frames, timing, status):
-            consume(data[:, 0], bool(status.input_overflow))
+            if timestamped:
+                start = monotonic() + timing.inputBufferAdcTime - timing.currentTime
+                consume(data[:, 0], bool(status.input_overflow), start)
+            else:
+                consume(data[:, 0], bool(status.input_overflow))
 
         sd.check_input_settings(device, channels=1, samplerate=RATE, dtype="float32")
         stream = sd.InputStream(device=device, samplerate=RATE, channels=1, dtype="float32",
@@ -118,18 +123,22 @@ class WasapiAudio:
                 stream.close()
 
     @contextmanager
-    def playback(self, device, produce):
+    def playback(self, device, produce, *, timestamped=False):
         with com_apartment():
-            with self._playback(device, produce) as stream:
+            with self._playback(device, produce, timestamped) as stream:
                 yield stream
 
     @contextmanager
-    def _playback(self, device, produce):
+    def _playback(self, device, produce, timestamped=False):
         self._validate(device, "output")
         channels = min(2, sd.query_devices(device)["max_output_channels"])
 
         def callback(data, frames, timing, status):
-            produce(data[:, 0], bool(status.output_underflow))
+            if timestamped:
+                start = monotonic() + timing.outputBufferDacTime - timing.currentTime
+                produce(data[:, 0], bool(status.output_underflow), start)
+            else:
+                produce(data[:, 0], bool(status.output_underflow))
             if channels == 2:
                 data[:, 1] = data[:, 0]
 

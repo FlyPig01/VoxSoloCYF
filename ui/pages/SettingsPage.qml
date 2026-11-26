@@ -72,6 +72,44 @@ Item {
                     }
                 }
                 Panel {
+                    Layout.fillWidth: true; implicitHeight: pttColumn.implicitHeight + 46
+                    ColumnLayout {
+                        id: pttColumn
+                        anchors.fill: parent; anchors.margins: 23; spacing: 12
+                        RowLayout {
+                            Glyph {
+                                name: "microphone"
+                                stroke: T.Theme.accent
+                                Layout.preferredWidth: 19
+                                Layout.preferredHeight: 19
+                            }
+                            Text { text: qsTr("GPU 发言键"); color: T.Theme.text; font.pixelSize: T.Theme.fontSection; font.weight: Font.DemiBold }
+                            Item { Layout.fillWidth: true }
+                            Text { text: qsTr("整段录音，松手后转换"); color: T.Theme.muted; font.pixelSize: T.Theme.fontCaption }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 16
+                            TextField {
+                                id: pttKeyField
+                                objectName: "pttKeyField"
+                                Layout.preferredWidth: 180
+                                text: page.vm.pttKey
+                                placeholderText: "F8"
+                                selectByMouse: true
+                                enabled: page.adjustable
+                                onEditingFinished: page.vm.setPttKey(text)
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("按住这个键开始录音，松开后 GPU 用 Base 整段转换，再自动送出。这个键不会被 VoxSolo 拦截，游戏也会收到；请不要和游戏或 VRChat 的发言键设为同一个。")
+                                color: T.Theme.secondary
+                                font.pixelSize: T.Theme.fontMeta
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+                }
+                Panel {
                     Layout.fillWidth: true; implicitHeight: dataRow.implicitHeight + 46
                     RowLayout {
                         id: dataRow

@@ -286,32 +286,26 @@ class Worker:
             self.file_engine.unload()
         self.file_engine = self.file_device = None
 
-    def get_live_engine(self, voice_id, device="cpu"):
+    def get_live_engine(self, voice_id):
         from voxsolo.backend.engines.meanvc2 import MeanVcEngine, MeanVcPaths
 
         voice = self.get_voice(voice_id)
         if self.cancelled.is_set():
             return None
         self.release_file_engine()
-        if self.live_voice != voice or self.live_device != device:
+        if self.live_voice != voice or self.live_device != "cpu":
             self.release_live_engine()
-            if device == "gpu":
-                from voxsolo.backend.engines.seed_vc import SeedVcEngine, SeedVcPaths
-
-                self.live_engine = SeedVcEngine(SeedVcPaths.for_app(self.root), sentence_mode=True)
-            else:
-                speaker = self.cpu_speaker(voice)
-                if speaker is None:
-                    return None
-                self.live_engine = MeanVcEngine(
-                    MeanVcPaths.for_app(self.root, model="120ms"), speaker, device="cpu",
-                    # A single 120 ms synthesis block cannot satisfy this threshold.
-                    output_prime_ms=150, steps=3, waveform_suppression=True,
-                )
+            speaker = self.cpu_speaker(voice)
+            if speaker is None:
+                return None
+            self.live_engine = MeanVcEngine(
+                MeanVcPaths.for_app(self.root, model="120ms"), speaker, device="cpu",
+                # A single 120 ms synthesis block cannot satisfy this threshold.
+                output_prime_ms=150, steps=3, waveform_suppression=True,
+            )
             self.live_voice = voice
-            self.live_device = device
-        message = "正在准备 GPU 按句引擎" if device == "gpu" else "正在准备实时声音引擎"
-        with self.stage("warmup", message, timeout=120):
+            self.live_device = "cpu"
+        with self.stage("warmup", "正在准备实时声音引擎", timeout=120):
             if not self.live_engine.warmup(self.cancelled):
                 self.live_engine.restore_threads()
                 return None
@@ -345,19 +339,7 @@ class Worker:
         return input_device
 
     def prepare_live(self, args):
-        voice_id = args.get("voice_id", DEFAULT_VOICE)
-        device = self.compute_device("live", args.get("compute_device", "cpu"))
-        if device == "cpu":
-            return self.get_live_engine(voice_id), device
-        try:
-            return self.get_live_engine(voice_id, "gpu"), device
-        except (ImportError, OSError, RuntimeError, ValueError):
-            if self.cancelled.is_set():
-                return None, device
-            log.exception("GPU live warmup failed")
-            self.release_live_engine()
-            self.fallback_to_cpu("live", "GPU 实时引擎无法启动", retryable=True)
-            return self.get_live_engine(voice_id), "cpu"
+        return self.get_live_engine(args.get("voice_id", DEFAULT_VOICE)), "cpu"
 
     @staticmethod
     def gpu_execution_error(error):
@@ -367,36 +349,64 @@ class Worker:
 
     def live(self, args):
         self.validate_start(args)
-        engine, device = self.prepare_live(args)
+        device = self.compute_device("live", args.get("compute_device", "cpu"))
+        if device == "gpu":
+            self.run_ptt(args, device)
+            return
+        self.run_live(args, self.get_live_engine(args.get("voice_id", DEFAULT_VOICE)))
+
+    def run_ptt(self, args, device):
+        from contextlib import nullcontext
+
+        from voxsolo.backend.audio.wasapi import RATE
+        from voxsolo.backend.ptt_key import PttKey
+        from voxsolo.backend.session.ptt import PttSession
+        from voxsolo.backend.vrchat_osc import VrchatOsc
+
+        voice = self.get_voice(args.get("voice_id", DEFAULT_VOICE))
+        key = PttKey(args.get("ptt_key", "F8"))
+        osc = VrchatOsc()
+        osc.__enter__()
         try:
-            self.run_live(args, engine)
-        except RuntimeError as error:
-            if device != "gpu" or self.cancelled.is_set() or not self.gpu_execution_error(error):
-                raise
-            log.exception("GPU live conversion failed")
-            self.release_live_engine()
-            self.fallback_to_cpu("live", "GPU 实时推理中断", retryable=True)
-            self.status("preparing", "正在切换到 CPU")
-            self.run_live(args, self.get_live_engine(args.get("voice_id", DEFAULT_VOICE)))
+            if not self.prepare_file_engine("gpu"):
+                return
+            reference = voice.reference
+
+            def convert(pcm):
+                with self.stage("ptt_convert", "正在转换本次发言", timeout=180):
+                    def progress(_fraction):
+                        if self.guard is not None:
+                            self.guard.arm("ptt_convert", 180)
+                    return self.file_engine.convert(
+                        pcm, RATE, reference, self.cancelled, progress, pitch=FilePitch(),
+                    )
+
+            self.session = PttSession(self.audio, convert, self.cancelled, self.emit)
+            try:
+                self.session.run(
+                    args["input"], args["output"], args.get("monitor"),
+                    lambda: self.status("running", f"按住 {key.label} 发言"),
+                    osc=nullcontext(osc), key=key,
+                )
+            except InterruptedError:
+                if not self.cancelled.is_set():
+                    raise
+            finally:
+                self.session = None
+        finally:
+            osc.__exit__(None, None, None)
 
     def run_live(self, args, engine):
         from voxsolo.backend.session.live import LiveSession
 
         if engine is None or self.cancelled.is_set():
             return
-        sentence_mode = getattr(engine, "sentence_mode", False) is True
-        if sentence_mode:
-            from voxsolo.backend.session.sentence import SentenceSession
-
-            voice = self.get_voice(args.get("voice_id", DEFAULT_VOICE))
-            self.session = SentenceSession(self.audio, engine, voice.reference, self.cancelled, self.emit)
-        else:
-            self.session = LiveSession(self.audio, engine, engine.block_ms, self.cancelled, self.emit)
+        self.session = LiveSession(self.audio, engine, engine.block_ms, self.cancelled, self.emit)
 
         def ready():
             if self.guard is not None:
                 self.guard.disarm()
-            self.status("running", "按句变声中" if sentence_mode else "实时变声中")
+            self.status("running", "实时变声中")
 
         try:
             with self.stage("audio_session", "正在启动音频设备"):

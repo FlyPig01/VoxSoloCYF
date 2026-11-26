@@ -1,4 +1,4 @@
-"""Seed-VC v1 Base 44.1 kHz file and sentence conversion on NVIDIA CUDA."""
+"""Seed-VC v1 Base 44.1 kHz file conversion on NVIDIA CUDA."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -6,7 +6,7 @@ from functools import partial
 import math
 from pathlib import Path
 import sys
-from threading import Event, Lock
+from threading import Event
 
 import numpy as np
 
@@ -21,7 +21,6 @@ _ENCODER_OVERLAP_SECONDS = 5
 _SYNTHESIS_OVERLAP_FRAMES = 16
 _REFERENCE_SECONDS = 25
 _FILE_STEPS = 50
-_SENTENCE_STEPS = 30
 _GUIDANCE = 0.7
 _SEED = 42
 _F0_THRESHOLD = 0.03
@@ -31,7 +30,6 @@ _F0_HOP = 160
 _WHISPER_HOP = 320
 _CONFIG_NAME = "config_dit_mel_seed_uvit_whisper_base_f0_44k.yml"
 _CHECKPOINT_NAME = "DiT_seed_v2_uvit_whisper_base_f0_44k_bigvgan_pruned_ft_ema_v2.pth"
-_CFM_LOCK = Lock()
 
 
 @dataclass(frozen=True)
@@ -186,15 +184,14 @@ def _infer_f0(torch, model, wave, cancel):
 class SeedVcEngine:
     """Run Base conversion with automatic pitch alignment by default."""
 
-    def __init__(self, paths: SeedVcPaths, *, sentence_mode: bool = False):
+    def __init__(self, paths: SeedVcPaths):
         self.paths = paths
-        self.sentence_mode = sentence_mode
         self._models: _BaseModels | None = None
         self.last_pitch_tenths: int | None = None
 
     @property
     def steps(self) -> int:
-        return _SENTENCE_STEPS if self.sentence_mode else _FILE_STEPS
+        return _FILE_STEPS
 
     def warmup(self, cancel: Event) -> bool:
         if cancel.is_set():
@@ -412,7 +409,9 @@ class SeedVcEngine:
             context = torch.cat((prompt_condition, condition[:, start:stop]), dim=1)
             lengths = torch.tensor([context.shape[1]], device="cuda")
             with torch.autocast(device_type="cuda", dtype=torch.float16):
-                mel = self._infer_mel(context, lengths, prompt_mel, style)
+                mel = models.cfm.inference(
+                    context, lengths, prompt_mel, style, None, n_timesteps=_FILE_STEPS, inference_cfg_rate=_GUIDANCE,
+                )
             _check_cancel(cancel)
             wave = models.vocoder(mel[:, :, prompt_frames:].float()).reshape(-1).float().cpu().numpy()
             if len(wave) != (stop - start) * _MEL_HOP or not np.isfinite(wave).all():
@@ -427,21 +426,3 @@ class SeedVcEngine:
                 break
         return output
 
-    def _infer_mel(self, context, lengths, prompt_mel, style):
-        cfm = self._models.cfm
-        options = {"n_timesteps": self.steps, "inference_cfg_rate": _GUIDANCE}
-        with _CFM_LOCK:
-            if not self.sentence_mode:
-                return cfm.inference(context, lengths, prompt_mel, style, None, **options)
-
-            from modules import diffusion_transformer
-
-            width = context.shape[1] + int(cfm.estimator.style_as_token) + int(cfm.estimator.time_as_token)
-            sequence_mask = diffusion_transformer.sequence_mask
-            # The Base batch fills its context. Its known width avoids a CUDA
-            # scalar read in every DiT step that can stall audio callbacks.
-            diffusion_transformer.sequence_mask = partial(sequence_mask, max_length=width)
-            try:
-                return cfm.inference(context, lengths, prompt_mel, style, None, **options)
-            finally:
-                diffusion_transformer.sequence_mask = sequence_mask

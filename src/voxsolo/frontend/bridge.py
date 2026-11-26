@@ -29,6 +29,7 @@ from .file_conversion import FILE_OPERATIONS, FileConversion
 from .transport import WorkerTransport
 from .strings import tr, user_message
 from .settings_store import SettingsStore
+from voxsolo.shared.ptt_key import normalize_key
 from .windows import WorkerJob
 
 log = logging.getLogger("voxsolo.frontend")
@@ -102,6 +103,10 @@ class StudioBridge(QObject):
         self._monitor = self._settings.get("monitor") is True or self._settings.get("mode") == "headphones"
         self._state_machine = UiStateMachine(UiState.IDLE if preview else UiState.LOADING)
         self._sentence_status = ""
+        try:
+            self._ptt_key = normalize_key(self._settings.get("ptt_key", "F8"))
+        except ValueError:
+            self._ptt_key = "F8"
         self._message = tr("就绪") if preview else tr("正在连接声音引擎…")
         self._startup_complete = preview
         self._startup_error = ""
@@ -181,7 +186,7 @@ class StudioBridge(QObject):
         settings = {**self._settings, "schema": 1, "input": self._input, "output": self._output,
                     "input_name": self._device_name(self._inputs, self._input) or self._settings.get("input_name", ""),
                     "output_name": self._device_name(self._outputs, self._output) or self._settings.get("output_name", ""),
-                    "monitor": self._monitor,
+                    "monitor": self._monitor, "ptt_key": self._ptt_key,
                     **{f"{mode}_compute": choice for mode, choice in self._compute_preference.items()}}
         for legacy_key in ("mode", "pitch", "block_ms"):
             settings.pop(legacy_key, None)
@@ -836,6 +841,22 @@ class StudioBridge(QObject):
     def monitoring(self) -> bool: return self._monitor
 
     @Property(str, notify=changed)
+    def pttKey(self) -> str: return self._ptt_key
+
+    @Slot(str)
+    def setPttKey(self, value: str) -> None:
+        try:
+            key = normalize_key(value)
+        except ValueError as error:
+            self._show_toast(str(error))
+            self.changed.emit()
+            return
+        if key != self._ptt_key:
+            self._ptt_key = key
+            self._save_timer.start()
+            self.changed.emit()
+
+    @Property(str, notify=changed)
     def state(self) -> str: return self._state.value
 
     @Property(str, notify=changed)
@@ -1362,7 +1383,8 @@ class StudioBridge(QObject):
             return
         arguments = {"input": self._input, "output": self._cable,
                      "monitor": self._output if self._monitor else None,
-                     "mode": "cable", "voice_id": self._voice_id, "compute_device": self.liveCompute}
+                     "mode": "cable", "voice_id": self._voice_id, "compute_device": self.liveCompute,
+                     "ptt_key": self._ptt_key}
         if not self.preview and not self._command("start", arguments):
             return
         self._state = "preparing"

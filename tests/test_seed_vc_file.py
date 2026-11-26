@@ -18,7 +18,7 @@ from voxsolo.shared.file_pitch import FilePitch
 
 
 class SeedVcFileTests(unittest.TestCase):
-    def test_worker_file_and_sentence_routes_use_their_own_synthesis_steps(self):
+    def test_worker_file_route_uses_fifty_synthesis_steps(self):
         with (
             TemporaryDirectory() as directory,
             patch("voxsolo.backend.main.Outbox"),
@@ -28,7 +28,6 @@ class SeedVcFileTests(unittest.TestCase):
             worker.get_voice = Mock(return_value=Mock())
             self.assertTrue(worker.prepare_file_engine("gpu"))
             file_engine = worker.file_engine
-            sentence_engine = worker.get_live_engine("voice-id", "gpu")
 
         torch = Mock()
         torch.cat.return_value = Mock(shape=(1, 2, 1))
@@ -38,40 +37,16 @@ class SeedVcFileTests(unittest.TestCase):
         wave = np.zeros(_MEL_HOP, dtype=np.float32)
         modules = ModuleType("modules")
         modules.diffusion_transformer = Mock()
-        for engine, steps in ((file_engine, 50), (sentence_engine, 30)):
-            with self.subTest(steps=steps), patch.dict(sys.modules, {"modules": modules}):
-                engine._models = Mock()
-                engine._models.cfm.estimator.style_as_token = False
-                engine._models.cfm.estimator.time_as_token = True
-                vocoder_result = engine._models.vocoder.return_value
-                vocoder_result.reshape.return_value.float.return_value.cpu.return_value.numpy.return_value = wave
-                engine._models.cfm.inference.return_value = MagicMock()
-                actual = engine._synthesize(torch, condition, condition, prompt_mel, Mock(), Event(), Mock())
-                np.testing.assert_array_equal(actual, wave)
-                self.assertEqual(engine._models.cfm.inference.call_args.kwargs["n_timesteps"], steps)
-
-    def test_sentence_mask_uses_known_context_width_and_restores_upstream(self):
-        root = Path.cwd()
-        engine = SeedVcEngine(SeedVcPaths(root, root, root, root / "speaker.bin"), sentence_mode=True)
-        engine._models = Mock()
-        cfm = engine._models.cfm
-        cfm.estimator.style_as_token = True
-        cfm.estimator.time_as_token = False
-        modules = ModuleType("modules")
-        mask = Mock()
-        modules.diffusion_transformer = Mock(sequence_mask=mask)
-        lengths = Mock()
-        context = Mock(shape=(1, 25, 100))
-
-        def fail_inference(*_args, **_kwargs):
-            modules.diffusion_transformer.sequence_mask(lengths)
-            raise _Cancelled
-
-        cfm.inference.side_effect = fail_inference
-        with patch.dict(sys.modules, {"modules": modules}), self.assertRaises(_Cancelled):
-            engine._infer_mel(context, lengths, Mock(), Mock())
-        mask.assert_called_once_with(lengths, max_length=26)
-        self.assertIs(modules.diffusion_transformer.sequence_mask, mask)
+        with self.subTest(steps=50), patch.dict(sys.modules, {"modules": modules}):
+            file_engine._models = Mock()
+            file_engine._models.cfm.estimator.style_as_token = False
+            file_engine._models.cfm.estimator.time_as_token = True
+            vocoder_result = file_engine._models.vocoder.return_value
+            vocoder_result.reshape.return_value.float.return_value.cpu.return_value.numpy.return_value = wave
+            file_engine._models.cfm.inference.return_value = MagicMock()
+            actual = file_engine._synthesize(torch, condition, condition, prompt_mel, Mock(), Event(), Mock())
+            np.testing.assert_array_equal(actual, wave)
+            self.assertEqual(file_engine._models.cfm.inference.call_args.kwargs["n_timesteps"], 50)
 
     @unittest.skipUnless(find_spec("torch"), "requires the model runtime")
     def test_manual_pitch_multiplies_only_voiced_source_frames(self):
@@ -130,7 +105,7 @@ class SeedVcFileTests(unittest.TestCase):
             root = Path(directory)
             reference = root / "reference.wav"
             reference.touch()
-            engine = SeedVcEngine(SeedVcPaths(root, root, root, root / "speaker.bin"), sentence_mode=True)
+            engine = SeedVcEngine(SeedVcPaths(root, root, root, root / "speaker.bin"))
             with patch.object(engine, "warmup", return_value=True), patch.object(engine, "_render", side_effect=_Cancelled):
                 self.assertIsNone(engine.convert(target, 44100, reference, Event()))
 

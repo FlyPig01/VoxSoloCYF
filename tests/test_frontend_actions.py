@@ -62,7 +62,7 @@ class FrontendActionTests(unittest.TestCase):
         bridge._command = Mock(return_value=True)
         bridge.toggleSession()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb1711", "compute_device": "gpu",
+            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb1711", "compute_device": "gpu", "ptt_key": "F8",
         })
         bridge._state = "running"
         bridge.setVoice("ssb0009")
@@ -93,7 +93,7 @@ class FrontendActionTests(unittest.TestCase):
         self.assertEqual(settings.read()["unrelated"], "keep")
         bridge.toggleSession()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": 3, "mode": "cable", "voice_id": "ssb0009", "compute_device": "gpu",
+            "input": 2, "output": 4, "monitor": 3, "mode": "cable", "voice_id": "ssb0009", "compute_device": "gpu", "ptt_key": "F8",
         })
 
     def test_converted_output_status_follows_worker_and_stops_once(self):
@@ -108,7 +108,7 @@ class FrontendActionTests(unittest.TestCase):
 
         bridge.useConverted()
         bridge._command.assert_called_once_with("start", {
-            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb0009", "compute_device": "gpu",
+            "input": 2, "output": 4, "monitor": None, "mode": "cable", "voice_id": "ssb0009", "compute_device": "gpu", "ptt_key": "F8",
         })
         self.assertEqual(bridge.routePhase, "starting")
         bridge._on_message({"event": "status", "data": {"state": "running", "operation": "start"}})
