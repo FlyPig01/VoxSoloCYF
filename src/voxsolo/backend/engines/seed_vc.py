@@ -6,7 +6,7 @@ from functools import partial
 import math
 from pathlib import Path
 import sys
-from threading import Event
+from threading import Event, Lock
 
 import numpy as np
 
@@ -31,6 +31,7 @@ _F0_HOP = 160
 _WHISPER_HOP = 320
 _CONFIG_NAME = "config_dit_mel_seed_uvit_whisper_base_f0_44k.yml"
 _CHECKPOINT_NAME = "DiT_seed_v2_uvit_whisper_base_f0_44k_bigvgan_pruned_ft_ema_v2.pth"
+_CFM_LOCK = Lock()
 
 
 @dataclass(frozen=True)
@@ -411,9 +412,7 @@ class SeedVcEngine:
             context = torch.cat((prompt_condition, condition[:, start:stop]), dim=1)
             lengths = torch.tensor([context.shape[1]], device="cuda")
             with torch.autocast(device_type="cuda", dtype=torch.float16):
-                mel = models.cfm.inference(
-                    context, lengths, prompt_mel, style, None, n_timesteps=self.steps, inference_cfg_rate=_GUIDANCE,
-                )
+                mel = self._infer_mel(context, lengths, prompt_mel, style)
             _check_cancel(cancel)
             wave = models.vocoder(mel[:, :, prompt_frames:].float()).reshape(-1).float().cpu().numpy()
             if len(wave) != (stop - start) * _MEL_HOP or not np.isfinite(wave).all():
@@ -427,3 +426,22 @@ class SeedVcEngine:
             if stop == source_frames:
                 break
         return output
+
+    def _infer_mel(self, context, lengths, prompt_mel, style):
+        cfm = self._models.cfm
+        options = {"n_timesteps": self.steps, "inference_cfg_rate": _GUIDANCE}
+        with _CFM_LOCK:
+            if not self.sentence_mode:
+                return cfm.inference(context, lengths, prompt_mel, style, None, **options)
+
+            from modules import diffusion_transformer
+
+            width = context.shape[1] + int(cfm.estimator.style_as_token) + int(cfm.estimator.time_as_token)
+            sequence_mask = diffusion_transformer.sequence_mask
+            # The Base batch fills its context. Its known width avoids a CUDA
+            # scalar read in every DiT step that can stall audio callbacks.
+            diffusion_transformer.sequence_mask = partial(sequence_mask, max_length=width)
+            try:
+                return cfm.inference(context, lengths, prompt_mel, style, None, **options)
+            finally:
+                diffusion_transformer.sequence_mask = sequence_mask

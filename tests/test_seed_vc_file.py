@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event
+from types import ModuleType
 import unittest
 from importlib.util import find_spec
 from unittest.mock import MagicMock, Mock, patch
@@ -35,15 +36,42 @@ class SeedVcFileTests(unittest.TestCase):
         condition = np.zeros((1, 1, 1), dtype=np.float32)
         prompt_mel = np.zeros((1, 128, 1), dtype=np.float32)
         wave = np.zeros(_MEL_HOP, dtype=np.float32)
+        modules = ModuleType("modules")
+        modules.diffusion_transformer = Mock()
         for engine, steps in ((file_engine, 50), (sentence_engine, 30)):
-            with self.subTest(steps=steps):
+            with self.subTest(steps=steps), patch.dict(sys.modules, {"modules": modules}):
                 engine._models = Mock()
+                engine._models.cfm.estimator.style_as_token = False
+                engine._models.cfm.estimator.time_as_token = True
                 vocoder_result = engine._models.vocoder.return_value
                 vocoder_result.reshape.return_value.float.return_value.cpu.return_value.numpy.return_value = wave
                 engine._models.cfm.inference.return_value = MagicMock()
                 actual = engine._synthesize(torch, condition, condition, prompt_mel, Mock(), Event(), Mock())
                 np.testing.assert_array_equal(actual, wave)
                 self.assertEqual(engine._models.cfm.inference.call_args.kwargs["n_timesteps"], steps)
+
+    def test_sentence_mask_uses_known_context_width_and_restores_upstream(self):
+        root = Path.cwd()
+        engine = SeedVcEngine(SeedVcPaths(root, root, root, root / "speaker.bin"), sentence_mode=True)
+        engine._models = Mock()
+        cfm = engine._models.cfm
+        cfm.estimator.style_as_token = True
+        cfm.estimator.time_as_token = False
+        modules = ModuleType("modules")
+        mask = Mock()
+        modules.diffusion_transformer = Mock(sequence_mask=mask)
+        lengths = Mock()
+        context = Mock(shape=(1, 25, 100))
+
+        def fail_inference(*_args, **_kwargs):
+            modules.diffusion_transformer.sequence_mask(lengths)
+            raise _Cancelled
+
+        cfm.inference.side_effect = fail_inference
+        with patch.dict(sys.modules, {"modules": modules}), self.assertRaises(_Cancelled):
+            engine._infer_mel(context, lengths, Mock(), Mock())
+        mask.assert_called_once_with(lengths, max_length=26)
+        self.assertIs(modules.diffusion_transformer.sequence_mask, mask)
 
     @unittest.skipUnless(find_spec("torch"), "requires the model runtime")
     def test_manual_pitch_multiplies_only_voiced_source_frames(self):
