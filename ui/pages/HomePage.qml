@@ -171,87 +171,6 @@ Item {
                                 color: "#C7E6D9"
                                 font.pixelSize: T.Theme.fontCaption
                             }
-                            SegmentedChoice {
-                                objectName: "liveComputeChoice"
-                                Layout.alignment: Qt.AlignHCenter
-                                optionWidth: 75
-                                options: [{ key: "gpu", label: "GPU" }, { key: "cpu", label: "CPU" }]
-                                selectedKey: page.vm.liveCompute
-                                enabled: page.vm.canSelectVoice
-                                onSelected: function(key) { page.vm.setLiveCompute(key); }
-                            }
-                            RowLayout {
-                                visible: page.vm.liveCompute === "gpu"
-                                Layout.alignment: Qt.AlignHCenter
-                                spacing: 10
-                                Text {
-                                    text: qsTr("GPU 发言键")
-                                    color: "#C7E6D9"
-                                    font.pixelSize: T.Theme.fontLabel
-                                }
-                                Rectangle {
-                                    id: homePttKeyButton
-                                    objectName: "homePttKeyButton"
-                                    Layout.preferredWidth: 138
-                                    Layout.preferredHeight: 34
-                                    radius: 8
-                                    color: homePttMouse.containsMouse && page.vm.canSelectVoice ? "#155042" : "#0D3B31"
-                                    border.color: page.pttCapturing ? T.Theme.accentBright
-                                        : homePttMouse.containsMouse && page.vm.canSelectVoice ? T.Theme.accentBright : "#2E6B58"
-                                    border.width: page.pttCapturing ? 2 : 1
-                                    focus: page.pttCapturing
-                                    activeFocusOnTab: true
-                                    onActiveFocusChanged: if (!activeFocus && page.pttCapturing) page.pttCapturing = false
-                                    Keys.onPressed: function(event) {
-                                        if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
-                                            page.pttCapturing = false;
-                                            event.accepted = true;
-                                            return;
-                                        }
-                                        var name = page.keyName(event.key);
-                                        if (name.length === 0) {
-                                            event.accepted = true;
-                                            return;
-                                        }
-                                        var parts = [];
-                                        if (event.modifiers & Qt.ControlModifier) parts.push("CTRL");
-                                        if (event.modifiers & Qt.ShiftModifier) parts.push("SHIFT");
-                                        if (event.modifiers & Qt.AltModifier) parts.push("ALT");
-                                        if (event.modifiers & Qt.MetaModifier) parts.push("WIN");
-                                        parts.push(name);
-                                        page.vm.setPttKey(parts.join("+"));
-                                        page.pttCapturing = false;
-                                        event.accepted = true;
-                                    }
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: page.pttCapturing ? qsTr("按下组合键…") : page.vm.pttKey
-                                        color: page.pttCapturing ? T.Theme.accentBright : T.Theme.surface
-                                        font.pixelSize: T.Theme.fontBody
-                                        font.weight: Font.DemiBold
-                                    }
-                                    MouseArea {
-                                        id: homePttMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        enabled: page.vm.canSelectVoice
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            page.pttCapturing = true;
-                                            homePttKeyButton.forceActiveFocus();
-                                        }
-                                    }
-                                }
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                visible: text.length > 0
-                                text: page.vm.liveComputeNotice
-                                wrapMode: Text.Wrap
-                                horizontalAlignment: Text.AlignHCenter
-                                color: "#C7E6D9"
-                                font.pixelSize: T.Theme.fontCaption
-                            }
                             Item {
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.preferredWidth: 192
@@ -335,6 +254,116 @@ Item {
                                 color: T.Theme.accentBright
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+
+                    Panel {
+                        Layout.fillWidth: true
+                        visible: page.vm.liveAvailable
+                        implicitHeight: realtimeColumn.implicitHeight + 2 * T.Theme.spaceMedium
+                        ColumnLayout {
+                            id: realtimeColumn
+                            anchors.fill: parent
+                            anchors.margins: T.Theme.spaceMedium
+                            spacing: T.Theme.spaceSmall
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    text: qsTr("实时设置")
+                                    color: T.Theme.text
+                                    font.pixelSize: T.Theme.fontSection
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Text {
+                                    text: qsTr("处理方式")
+                                    color: T.Theme.secondary
+                                    font.pixelSize: T.Theme.fontLabel
+                                }
+                                SegmentedChoice {
+                                    objectName: "liveComputeChoice"
+                                    optionWidth: 105
+                                    options: [{ key: "cpu", label: qsTr("CPU 实时") },
+                                              { key: "gpu", label: qsTr("GPU 分段") }]
+                                    selectedKey: page.vm.liveCompute
+                                    enabled: page.vm.canSelectVoice
+                                    onSelected: function(key) { page.vm.setLiveCompute(key); }
+                                }
+                                Item { Layout.fillWidth: true }
+                                RowLayout {
+                                    visible: page.vm.liveCompute === "gpu"
+                                    spacing: 8
+                                    Text {
+                                        text: qsTr("GPU 发言键")
+                                        color: T.Theme.secondary
+                                        font.pixelSize: T.Theme.fontLabel
+                                    }
+                                    Rectangle {
+                                        id: homePttKeyButton
+                                        objectName: "homePttKeyButton"
+                                        Layout.preferredWidth: 104
+                                        Layout.preferredHeight: 34
+                                        radius: 8
+                                        color: homePttMouse.containsMouse && page.vm.canSelectVoice ? T.Theme.accentTint : T.Theme.subtle
+                                        border.color: page.pttCapturing ? T.Theme.accent
+                                            : homePttMouse.containsMouse && page.vm.canSelectVoice ? T.Theme.accent : T.Theme.strongBorder
+                                        border.width: page.pttCapturing ? 2 : 1
+                                        focus: page.pttCapturing
+                                        activeFocusOnTab: true
+                                        onActiveFocusChanged: if (!activeFocus && page.pttCapturing) page.pttCapturing = false
+                                        Keys.onPressed: function(event) {
+                                            if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
+                                                page.pttCapturing = false;
+                                                event.accepted = true;
+                                                return;
+                                            }
+                                            var name = page.keyName(event.key);
+                                            if (name.length === 0) {
+                                                event.accepted = true;
+                                                return;
+                                            }
+                                            var parts = [];
+                                            if (event.modifiers & Qt.ControlModifier) parts.push("CTRL");
+                                            if (event.modifiers & Qt.ShiftModifier) parts.push("SHIFT");
+                                            if (event.modifiers & Qt.AltModifier) parts.push("ALT");
+                                            if (event.modifiers & Qt.MetaModifier) parts.push("WIN");
+                                            parts.push(name);
+                                            page.vm.setPttKey(parts.join("+"));
+                                            page.pttCapturing = false;
+                                            event.accepted = true;
+                                        }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: page.pttCapturing ? qsTr("按下组合键…") : page.vm.pttKey
+                                            color: page.pttCapturing ? T.Theme.accent : T.Theme.text
+                                            font.pixelSize: T.Theme.fontBody
+                                            font.weight: Font.DemiBold
+                                        }
+                                        MouseArea {
+                                            id: homePttMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: page.vm.canSelectVoice
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                page.pttCapturing = true;
+                                                homePttKeyButton.forceActiveFocus();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: page.vm.liveComputeNotice
+                                wrapMode: Text.Wrap
+                                color: T.Theme.warning
+                                font.pixelSize: T.Theme.fontCaption
                             }
                         }
                     }
