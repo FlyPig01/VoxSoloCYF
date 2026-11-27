@@ -5,7 +5,7 @@ VoxSoloCYF 是 Windows 本地变声软件，以实时对话变声为主要目标
 | 用途 | 引擎 |
 | --- | --- |
 | CPU 实时麦克风 | MeanVC 2（3 步），边说边出 |
-| GPU 发言 | Seed-VC v1 Base（50 步）：按住自定义发言键/组合键录音，松开后整段转换并自动送出；不是连续实时 |
+| GPU 发言 | Seed-VC v1 Small（25 步，22.05k）：按住自定义发言键/组合键录音，松开后整段转换并自动送出；不是连续实时 |
 | 音频文件 | NVIDIA GPU 用 Seed-VC v1 Base（50 步），CPU 用 MeanVC 2 |
 | 界面 | PySide6 和 Qt Quick/QML |
 | 运行 | 双击 QML 界面程序，由同目录的独立 Python 工作进程处理声音 |
@@ -13,7 +13,7 @@ VoxSoloCYF 是 Windows 本地变声软件，以实时对话变声为主要目标
 
 ## 使用
 
-双击 `dist/VoxSoloCYF/VoxSoloCYF.exe`。在首页「虚拟麦克风」卡片测试连接。可在目标应用内选择 `CABLE Output` 为录音设备，也可打开 Windows「录制」设置，将它设为默认设备和默认通信设备，供使用系统默认麦克风的应用收音。从「音色库」选择音色，再回首页开始变声。选 CPU 可边说边出。选 GPU 是整段发言：在设置里点键块后直接按发言键（可加 Ctrl/Shift/Alt/Win），按住说话，松开后等 Base 转完整段再自动送出；VRChat OSC 可选，不依赖。「监听 / 不监听」控制是否从耳机播放变声后的声音。关闭窗口会收进系统托盘。托盘中的「退出」会停止采集及输出。 [VB-CABLE](https://vb-audio.com/Cable/)
+双击 `dist/VoxSoloCYF/VoxSoloCYF.exe`。在首页「虚拟麦克风」卡片测试连接。可在目标应用内选择 `CABLE Output` 为录音设备，也可打开 Windows「录制」设置，将它设为默认设备和默认通信设备，供使用系统默认麦克风的应用收音。从「音色库」选择音色，再回首页开始变声。选 CPU 可边说边出。选 GPU 是整段发言：在设置里点键块后直接按发言键（可加 Ctrl/Shift/Alt/Win），按住说话，松开后等 Small 25 步转完整段再自动送出；VRChat OSC 可选，不依赖。「监听 / 不监听」控制是否从耳机播放变声后的声音。关闭窗口会收进系统托盘。托盘中的「退出」会停止采集及输出。 [VB-CABLE](https://vb-audio.com/Cable/)
 
 从侧栏打开「音频变声」，选择本地 WAV、FLAC、OGG、MP3、M4A、AAC 或带音轨的 MP4，再选择音色并开始。变声完成后可分别在耳机中播放原声和变声。点「导出音频」可将结果保存为 WAV、FLAC 或 MP3。文件变声可以独立于虚拟麦克风使用。
 
