@@ -290,16 +290,19 @@ class PttSession:
             if self.cancelled.wait(GAME_LEAD_SECONDS):
                 return
         outputs = []
-        # A single sink is used for the whole utterance, not one stream per segment.
+        # Prime every sink before opening the device so the first callback sees
+        # audio, not an artificial underflow.
         sink = SegmentedOutput(self.cancelled)
-        output_stream = stack.enter_context(self.audio.playback(output_device, sink.fill, timestamped=True))
-        outputs.append((output_stream, sink))
+        sink.add(first)
+        monitor_sink = None
         if monitor_device is not None and monitor_device != output_device:
             monitor_sink = SegmentedOutput(self.cancelled)
+            monitor_sink.add(first)
+        output_stream = stack.enter_context(self.audio.playback(output_device, sink.fill, timestamped=True))
+        outputs.append((output_stream, sink))
+        if monitor_sink is not None:
             monitor_stream = stack.enter_context(self.audio.playback(monitor_device, monitor_sink.fill, timestamped=True))
             outputs.append((monitor_stream, monitor_sink))
-        for _, target in outputs:
-            target.add(first)
         self._status("playing", "正在播放录音分段")
         while not self.cancelled.is_set():
             try:
@@ -322,7 +325,7 @@ class PttSession:
                 if not stream.active or monotonic() >= deadline:
                     raise RuntimeError("分段播放中断，请检查音频设备。")
             if target.underflow:
-                raise RuntimeError("分段播放出现缺样，部分内容可能不完整。")
+                self._status("warning", "分段播放缓冲不足，可能有短暂空隙。")
         if not self.cancelled.wait(GAME_TAIL_SECONDS):
             if control is not None:
                 control.set_muted(True, self.cancelled)
