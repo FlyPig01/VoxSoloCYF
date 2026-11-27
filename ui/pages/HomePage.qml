@@ -18,6 +18,20 @@ Item {
     readonly property bool needsDevices: vm.liveAvailable && vm.needsDevices
     readonly property bool transitioning: vm.state === "cancelling" || vm.state === "stopping"
     readonly property bool routeLocked: vm.state !== "idle" && vm.state !== "error"
+    property bool pttCapturing: false
+
+    function keyName(key) {
+        if (key >= Qt.Key_F1 && key <= Qt.Key_F12)
+            return "F" + (key - Qt.Key_F1 + 1);
+        if (key >= Qt.Key_A && key <= Qt.Key_Z)
+            return String.fromCharCode(key);
+        if (key >= Qt.Key_0 && key <= Qt.Key_9)
+            return String.fromCharCode(key);
+        if (key === Qt.Key_Space) return "SPACE";
+        if (key === Qt.Key_Tab) return "TAB";
+        if (key === Qt.Key_CapsLock) return "CAPSLOCK";
+        return "";
+    }
 
     function actionName() {
         if (preparing) return qsTr("取消启动");
@@ -165,6 +179,69 @@ Item {
                                 selectedKey: page.vm.liveCompute
                                 enabled: page.vm.canSelectVoice
                                 onSelected: function(key) { page.vm.setLiveCompute(key); }
+                            }
+                            RowLayout {
+                                visible: page.vm.liveCompute === "gpu"
+                                Layout.alignment: Qt.AlignHCenter
+                                spacing: 10
+                                Text {
+                                    text: qsTr("GPU 发言键")
+                                    color: "#C7E6D9"
+                                    font.pixelSize: T.Theme.fontLabel
+                                }
+                                Rectangle {
+                                    id: homePttKeyButton
+                                    objectName: "homePttKeyButton"
+                                    Layout.preferredWidth: 138
+                                    Layout.preferredHeight: 34
+                                    radius: 8
+                                    color: homePttMouse.containsMouse && page.vm.canSelectVoice ? "#155042" : "#0D3B31"
+                                    border.color: page.pttCapturing ? T.Theme.accentBright
+                                        : homePttMouse.containsMouse && page.vm.canSelectVoice ? T.Theme.accentBright : "#2E6B58"
+                                    border.width: page.pttCapturing ? 2 : 1
+                                    focus: page.pttCapturing
+                                    activeFocusOnTab: true
+                                    onActiveFocusChanged: if (!activeFocus && page.pttCapturing) page.pttCapturing = false
+                                    Keys.onPressed: function(event) {
+                                        if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
+                                            page.pttCapturing = false;
+                                            event.accepted = true;
+                                            return;
+                                        }
+                                        var name = page.keyName(event.key);
+                                        if (name.length === 0) {
+                                            event.accepted = true;
+                                            return;
+                                        }
+                                        var parts = [];
+                                        if (event.modifiers & Qt.ControlModifier) parts.push("CTRL");
+                                        if (event.modifiers & Qt.ShiftModifier) parts.push("SHIFT");
+                                        if (event.modifiers & Qt.AltModifier) parts.push("ALT");
+                                        if (event.modifiers & Qt.MetaModifier) parts.push("WIN");
+                                        parts.push(name);
+                                        page.vm.setPttKey(parts.join("+"));
+                                        page.pttCapturing = false;
+                                        event.accepted = true;
+                                    }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: page.pttCapturing ? qsTr("按下组合键…") : page.vm.pttKey
+                                        color: page.pttCapturing ? T.Theme.accentBright : T.Theme.surface
+                                        font.pixelSize: T.Theme.fontBody
+                                        font.weight: Font.DemiBold
+                                    }
+                                    MouseArea {
+                                        id: homePttMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: page.vm.canSelectVoice
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            page.pttCapturing = true;
+                                            homePttKeyButton.forceActiveFocus();
+                                        }
+                                    }
+                                }
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -333,24 +410,6 @@ Item {
                                     textFormat: Text.PlainText
                                     color: page.vm.cableDevice >= 0 ? T.Theme.text : T.Theme.warning
                                     font.pixelSize: T.Theme.fontBody + 1
-                                    font.weight: Font.DemiBold
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    visible: page.vm.cableDevice >= 0
-                                    text: qsTr("应用内设置 · 在录音设备中选择上方设备。")
-                                    color: T.Theme.text
-                                    font.pixelSize: T.Theme.fontBody
-                                    font.weight: Font.DemiBold
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    visible: page.vm.cableDevice >= 0
-                                    text: qsTr("Windows 设置 · 应用使用系统默认时，在「录制」页将上方设备设为默认设备和默认通信设备。")
-                                    color: T.Theme.text
-                                    font.pixelSize: T.Theme.fontBody
                                     font.weight: Font.DemiBold
                                     wrapMode: Text.Wrap
                                 }
