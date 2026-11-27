@@ -283,6 +283,12 @@ class PttSession:
                     raise RuntimeError("没有可播放的音频段。")
         if first is None:
             return
+        # Open the game microphone before starting the output stream, then give
+        # VRChat the same lead the whole-utterance path used.
+        if control is not None:
+            control.set_muted(False, self.cancelled)
+            if self.cancelled.wait(GAME_LEAD_SECONDS):
+                return
         outputs = []
         # A single sink is used for the whole utterance, not one stream per segment.
         sink = SegmentedOutput(self.cancelled)
@@ -294,10 +300,6 @@ class PttSession:
             outputs.append((monitor_stream, monitor_sink))
         for _, target in outputs:
             target.add(first)
-        if control is not None:
-            control.set_muted(False, self.cancelled)
-            if self.cancelled.wait(GAME_LEAD_SECONDS):
-                return
         self._status("playing", "正在播放录音分段")
         while not self.cancelled.is_set():
             try:
