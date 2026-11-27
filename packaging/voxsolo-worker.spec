@@ -36,7 +36,7 @@ if build_info:
     datas.append((build_info, "."))
 binaries = []
 hiddenimports = [
-    "voxsolo.backend.engines.seed_vc", "voxsolo.backend.engines.meanvc2",
+    "voxsolo.backend.engines.seed_vc", "voxsolo.backend.engines.seed_vc_small", "voxsolo.backend.engines.meanvc2",
     "voxsolo.backend.secure_pipe", "safetensors.torch",
     "modules.audio", "modules.bigvgan.bigvgan", "modules.campplus.DTDNN", "modules.rmvpe",
     "modules.commons", "modules.flow_matching",

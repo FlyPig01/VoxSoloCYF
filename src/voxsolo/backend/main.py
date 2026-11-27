@@ -64,6 +64,7 @@ class Worker:
         self.job = self.session = None
         self.live_engine = self.live_voice = self.file_engine = None
         self.live_device = self.file_device = None
+        self.ptt_engine = None
         self.gpu_reason = None
         self.voices = None
         self.converted_audio = None
@@ -286,6 +287,11 @@ class Worker:
             self.file_engine.unload()
         self.file_engine = self.file_device = None
 
+    def release_ptt_engine(self):
+        if self.ptt_engine is not None:
+            self.ptt_engine.unload()
+        self.ptt_engine = None
+
     def get_live_engine(self, voice_id):
         from voxsolo.backend.engines.meanvc2 import MeanVcEngine, MeanVcPaths
 
@@ -355,6 +361,22 @@ class Worker:
             return
         self.run_live(args, self.get_live_engine(args.get("voice_id", DEFAULT_VOICE)))
 
+    def prepare_ptt_engine(self):
+        from voxsolo.backend.engines.seed_vc_small import SeedVcSmallEngine, SeedVcSmallPaths
+
+        if self.cancelled.is_set():
+            return None
+        if self.ptt_engine is None:
+            self.release_file_engine()
+            self.release_live_engine()
+            self.ptt_engine = SeedVcSmallEngine(SeedVcSmallPaths.for_app(self.root))
+        with self.stage("model_load", "正在加载 GPU 实时模型", timeout=180):
+            if not self.ptt_engine.warmup(self.cancelled):
+                self.ptt_engine.unload()
+                self.ptt_engine = None
+                return None
+        return self.ptt_engine
+
     def run_ptt(self, args, device):
         from contextlib import nullcontext
 
@@ -365,6 +387,9 @@ class Worker:
 
         voice = self.get_voice(args.get("voice_id", DEFAULT_VOICE))
         key = PttKey(args.get("ptt_key", "F8"))
+        engine = self.prepare_ptt_engine()
+        if engine is None:
+            return
         osc = None
         try:
             candidate = VrchatOsc()
@@ -373,8 +398,6 @@ class Worker:
         except Exception:
             log.info("VRChat OSC is unavailable; GPU PTT will output to CABLE only", exc_info=True)
         try:
-            if not self.prepare_file_engine("gpu"):
-                return
             reference = voice.reference
 
             def convert(pcm):
@@ -382,7 +405,7 @@ class Worker:
                     def progress(_fraction):
                         if self.guard is not None:
                             self.guard.arm("ptt_convert", 180)
-                    return self.file_engine.convert(
+                    return engine.convert(
                         pcm, RATE, reference, self.cancelled, progress, pitch=FilePitch(),
                     )
 
@@ -518,6 +541,7 @@ class Worker:
     def prepare_file_engine(self, device):
         if self.cancelled.is_set():
             return False
+        self.release_ptt_engine()
         if self.file_device != device:
             self.release_file_engine()
             if device == "gpu":

@@ -1,7 +1,7 @@
 """Voice conversion engine names shared by the worker and the interface."""
 
 ENGINE_NAMES = {
-    "live": {"cpu": "MeanVC 2", "gpu": "Seed-VC v1 Base"},
+    "live": {"cpu": "MeanVC 2", "gpu": "Seed-VC v1 Small"},
     "file": {"cpu": "MeanVC 2", "gpu": "Seed-VC v1 Base"},
 }
 

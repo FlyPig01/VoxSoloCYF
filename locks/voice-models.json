@@ -130,6 +130,34 @@
       "changes": "Only the original cfg dictionary, saved as a separate PyTorch file",
       "license": "MIT",
       "license_file": "UniLM-LICENSE.txt"
+    },
+    {
+      "source": ".work/seed-v1-small/checkpoints/DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned.pth",
+      "destination": "base/seed-vc-v1-small/DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned.pth",
+      "sha256": "8ec8841b20bb46df9f7e8e570a6946a4b87b940133c7f0e778487ff33841f720",
+      "repository": "Plachta/Seed-VC",
+      "revision": "main"
+    },
+    {
+      "source": ".work/seed-v1-small/repo/configs/presets/config_dit_mel_seed_uvit_whisper_small_wavenet.yml",
+      "destination": "base/seed-vc-v1-small/config_dit_mel_seed_uvit_whisper_small_wavenet.yml",
+      "sha256": "1b6814669a6377b526720f2f566c155821c3a7ea7f3fa418f8d9daa1854a9352",
+      "repository": "Plachta/Seed-VC",
+      "revision": "main"
+    },
+    {
+      "source": ".work/seed-v1-small/bigvgan/config.json",
+      "destination": "base/seed-vc-v1-small/bigvgan/config.json",
+      "sha256": "88a1f47acf747db0b21e97a389d838566147f7a5464583ff5c8d819d870f03ee",
+      "repository": "nvidia/bigvgan_v2_22khz_80band_256x",
+      "revision": "main"
+    },
+    {
+      "source": ".work/seed-v1-small/bigvgan/bigvgan_generator.pt",
+      "destination": "base/seed-vc-v1-small/bigvgan/bigvgan_generator.pt",
+      "sha256": "e95ba25972d3de0628d99cd156e9315a9c018899bf739988959ebe3544080ced",
+      "repository": "nvidia/bigvgan_v2_22khz_80band_256x",
+      "revision": "main"
     }
   ],
   "voices": [
