@@ -1,4 +1,4 @@
-"""Shared PC PTT key names and virtual-key codes."""
+"""Shared PC PTT key names, combinations, and virtual-key codes."""
 
 DEFAULT_KEY = "F8"
 
@@ -9,12 +9,6 @@ VK = {
     "SPACE": 0x20,
     "TAB": 0x09,
     "CAPSLOCK": 0x14,
-    "LEFTALT": 0xA4,
-    "RIGHTALT": 0xA5,
-    "LEFTCTRL": 0xA2,
-    "RIGHTCTRL": 0xA3,
-    "LEFTSHIFT": 0xA0,
-    "RIGHTSHIFT": 0xA1,
     "NUMPAD0": 0x60,
     "NUMPAD1": 0x61,
     "NUMPAD2": 0x62,
@@ -27,16 +21,51 @@ VK = {
     "NUMPAD9": 0x69,
 }
 
+MODIFIER_VK = {
+    "CTRL": (0x11,),
+    "SHIFT": (0x10,),
+    "ALT": (0x12,),
+    "WIN": (0x5B, 0x5C),
+}
+_MODIFIER_ORDER = ("CTRL", "SHIFT", "ALT", "WIN")
+_ALIASES = {
+    "CONTROL": "CTRL", "CTRL": "CTRL",
+    "SHIFT": "SHIFT",
+    "ALT": "ALT",
+    "WIN": "WIN", "WINDOWS": "WIN", "META": "WIN", "SUPER": "WIN",
+    "CAPS": "CAPSLOCK", "CAPSLOCK": "CAPSLOCK",
+}
+
+
+def _token(value):
+    return _ALIASES.get(str(value).strip().upper().replace(" ", ""), str(value).strip().upper().replace(" ", ""))
+
+
+def parse_key(value):
+    raw = str(value or "").strip()
+    if not raw:
+        raise ValueError("发言键不能为空。")
+    parts = [_token(part) for part in raw.split("+") if part.strip()]
+    if not parts:
+        raise ValueError("发言键不能为空。")
+    modifiers = []
+    key = None
+    for part in parts:
+        if part in MODIFIER_VK:
+            if part in modifiers:
+                raise ValueError("发言键里有重复的修饰键。")
+            modifiers.append(part)
+        elif key is None:
+            if part not in VK:
+                raise ValueError("不支持的发言键；可用 F1–F12、A–Z、0–9、Space、Tab 等，可加 Ctrl/Shift/Alt/Win。")
+            key = part
+        else:
+            raise ValueError("一个发言键只能有一个主键，例如 Ctrl+Shift+F8。")
+    if key is None:
+        raise ValueError("组合键还需要一个主键，例如 Ctrl+F8。")
+    ordered = [name for name in _MODIFIER_ORDER if name in modifiers]
+    return "+".join(ordered + [key]), tuple(ordered), VK[key]
+
 
 def normalize_key(value):
-    text = str(value or "").strip().upper().replace(" ", "")
-    aliases = {
-        "RIGHTALT": "RIGHTALT", "ALTGR": "RIGHTALT",
-        "RIGHTCTRL": "RIGHTCTRL", "CONTROL": "LEFTCTRL", "CTRL": "LEFTCTRL",
-        "ALT": "LEFTALT", "SHIFT": "LEFTSHIFT", "SPACE": "SPACE",
-        "CAPS": "CAPSLOCK", "CAPSLOCK": "CAPSLOCK",
-    }
-    text = aliases.get(text, text)
-    if text not in VK:
-        raise ValueError("不支持的发言键；可用 F1–F12、A–Z、0–9、Right Alt、Right Ctrl、Space 等")
-    return text
+    return parse_key(value)[0]

@@ -1,10 +1,10 @@
-"""Observe one configurable PC key without consuming it."""
+"""Observe one configurable PC key or key combination without consuming it."""
 
 import ctypes
 from threading import Event, Thread
 from time import monotonic, sleep
 
-from voxsolo.shared.ptt_key import DEFAULT_KEY, VK, normalize_key
+from voxsolo.shared.ptt_key import DEFAULT_KEY, MODIFIER_VK, parse_key
 
 
 class PttKey:
@@ -15,8 +15,7 @@ class PttKey:
     """
 
     def __init__(self, label=DEFAULT_KEY):
-        self.label = normalize_key(label)
-        self.vk = VK[self.label]
+        self.label, self.modifiers, self.vk = parse_key(label)
         self._on_press = None
         self._on_release = None
         self._stop = Event()
@@ -62,10 +61,16 @@ class PttKey:
             user32 = ctypes.WinDLL("user32", use_last_error=True)
             user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
             user32.GetAsyncKeyState.restype = ctypes.c_short
-            self._down = bool(user32.GetAsyncKeyState(self.vk) & 0x8000)
+            def active():
+                return bool(user32.GetAsyncKeyState(self.vk) & 0x8000) and all(
+                    any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in MODIFIER_VK[name])
+                    for name in self.modifiers
+                )
+
+            self._down = active()
             self._ready.set()
             while not self._stop.is_set():
-                down = bool(user32.GetAsyncKeyState(self.vk) & 0x8000)
+                down = active()
                 if down != self._down:
                     self._down = down
                     stamp = monotonic()

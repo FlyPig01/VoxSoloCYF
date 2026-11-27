@@ -6,7 +6,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from voxsolo.backend.audio.wasapi import RATE
-from voxsolo.backend.ptt_key import PttKey, normalize_key
+from voxsolo.backend.ptt_key import PttKey
+from voxsolo.shared.ptt_key import normalize_key
 from voxsolo.backend.session.ptt import PttOutput, PttSession
 
 
@@ -73,11 +74,24 @@ class PttSessionTests(unittest.TestCase):
             self.session._send([], control, np.zeros(5, dtype=np.float32), 6)
         control.set_muted.assert_not_called()
 
+    def test_without_vrchat_still_sends_audio(self):
+        sink = PttOutput(self.cancel)
+        pcm = np.array([0.1, 0.2, 0.3], dtype=np.float32)
+        target = np.empty(8, dtype=np.float32)
+        sink.load(pcm)
+        sink.fill(target, False, 1.0)
+        self.assertTrue(sink.finished.is_set())
+        np.testing.assert_array_equal(target[:3], pcm)
+
     def test_key_names_are_normalized(self):
         self.assertEqual(normalize_key("f8"), "F8")
-        self.assertEqual(normalize_key("Right Alt"), "RIGHTALT")
+        self.assertEqual(normalize_key("ctrl + shift + f8"), "CTRL+SHIFT+F8")
+        self.assertEqual(normalize_key("Shift+Ctrl+F8"), "CTRL+SHIFT+F8")
+        self.assertEqual(PttKey("Ctrl+F8").label, "CTRL+F8")
         with self.assertRaises(ValueError):
             PttKey("not-a-key")
+        with self.assertRaises(ValueError):
+            PttKey("Ctrl+Shift")
 
 
 if __name__ == "__main__":

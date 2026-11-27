@@ -365,8 +365,13 @@ class Worker:
 
         voice = self.get_voice(args.get("voice_id", DEFAULT_VOICE))
         key = PttKey(args.get("ptt_key", "F8"))
-        osc = VrchatOsc()
-        osc.__enter__()
+        osc = None
+        try:
+            candidate = VrchatOsc()
+            candidate.__enter__()
+            osc = candidate
+        except Exception:
+            log.info("VRChat OSC is unavailable; GPU PTT will output to CABLE only", exc_info=True)
         try:
             if not self.prepare_file_engine("gpu"):
                 return
@@ -386,7 +391,7 @@ class Worker:
                 self.session.run(
                     args["input"], args["output"], args.get("monitor"),
                     lambda: self.status("running", f"按住 {key.label} 发言"),
-                    osc=nullcontext(osc), key=key,
+                    osc=nullcontext(osc) if osc is not None else None, key=key,
                 )
             except InterruptedError:
                 if not self.cancelled.is_set():
@@ -394,7 +399,8 @@ class Worker:
             finally:
                 self.session = None
         finally:
-            osc.__exit__(None, None, None)
+            if osc is not None:
+                osc.__exit__(None, None, None)
 
     def run_live(self, args, engine):
         from voxsolo.backend.session.live import LiveSession

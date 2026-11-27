@@ -8,6 +8,7 @@ Item {
     id: page
     objectName: "settingsPage"
     required property var vm
+    property bool pttCapturing: false
     readonly property bool adjustable: ["running", "preparing", "cancelling", "stopping", "loading"].indexOf(vm.state) < 0
     function metric(key, digits) {
         var value = vm.stats[key];
@@ -24,57 +25,6 @@ Item {
         if (key === Qt.Key_Tab) return "TAB";
         if (key === Qt.Key_CapsLock) return "CAPSLOCK";
         return "";
-    }
-
-    Dialog {
-        id: keyDialog
-        modal: true
-        title: qsTr("设置 GPU 发言键")
-        width: 380
-        closePolicy: Popup.CloseOnEscape
-        onOpened: {
-            keyStatus.text = qsTr("请按下想用的键");
-            keyCapture.forceActiveFocus();
-        }
-        contentItem: ColumnLayout {
-            spacing: 10
-            Text {
-                id: keyStatus
-                text: qsTr("请按下想用的键")
-                color: T.Theme.text
-                font.pixelSize: T.Theme.fontBody
-                font.weight: Font.DemiBold
-            }
-            Text {
-                Layout.fillWidth: true
-                text: qsTr("支持 F1–F12、字母、数字、空格、Tab、CapsLock；Esc 取消。")
-                color: T.Theme.secondary
-                font.pixelSize: T.Theme.fontMeta
-                wrapMode: Text.Wrap
-            }
-            Item {
-                id: keyCapture
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                focus: true
-                Keys.onPressed: function(event) {
-                    if (event.key === Qt.Key_Escape) {
-                        event.accepted = true;
-                        keyDialog.close();
-                        return;
-                    }
-                    var name = page.keyName(event.key);
-                    if (name.length === 0) {
-                        keyStatus.text = qsTr("这个键不支持，请换一个");
-                        event.accepted = true;
-                        return;
-                    }
-                    page.vm.setPttKey(name);
-                    event.accepted = true;
-                    keyDialog.close();
-                }
-            }
-        }
     }
 
     ColumnLayout {
@@ -155,16 +105,41 @@ Item {
                             Rectangle {
                                 id: pttKeyButton
                                 objectName: "pttKeyButton"
-                                Layout.preferredWidth: 132
+                                Layout.preferredWidth: 150
                                 Layout.preferredHeight: 38
                                 radius: 8
                                 color: pttKeyMouse.containsMouse && page.adjustable ? T.Theme.accentTint : T.Theme.subtle
-                                border.color: pttKeyMouse.containsMouse && page.adjustable ? T.Theme.accent : T.Theme.strongBorder
-                                border.width: 1
+                                border.color: page.pttCapturing ? T.Theme.accent
+                                    : pttKeyMouse.containsMouse && page.adjustable ? T.Theme.accent : T.Theme.strongBorder
+                                border.width: page.pttCapturing ? 2 : 1
+                                focus: page.pttCapturing
+                                activeFocusOnTab: true
+                                onActiveFocusChanged: if (!activeFocus && page.pttCapturing) page.pttCapturing = false
+                                Keys.onPressed: function(event) {
+                                    if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
+                                        page.pttCapturing = false;
+                                        event.accepted = true;
+                                        return;
+                                    }
+                                    var name = page.keyName(event.key);
+                                    if (name.length === 0) {
+                                        event.accepted = true;
+                                        return;
+                                    }
+                                    var parts = [];
+                                    if (event.modifiers & Qt.ControlModifier) parts.push("CTRL");
+                                    if (event.modifiers & Qt.ShiftModifier) parts.push("SHIFT");
+                                    if (event.modifiers & Qt.AltModifier) parts.push("ALT");
+                                    if (event.modifiers & Qt.MetaModifier) parts.push("WIN");
+                                    parts.push(name);
+                                    page.vm.setPttKey(parts.join("+"));
+                                    page.pttCapturing = false;
+                                    event.accepted = true;
+                                }
                                 Text {
                                     anchors.centerIn: parent
-                                    text: page.vm.pttKey
-                                    color: T.Theme.text
+                                    text: page.pttCapturing ? qsTr("按下组合键…") : page.vm.pttKey
+                                    color: page.pttCapturing ? T.Theme.accent : T.Theme.text
                                     font.pixelSize: T.Theme.fontBody
                                     font.weight: Font.DemiBold
                                 }
@@ -174,12 +149,15 @@ Item {
                                     hoverEnabled: true
                                     enabled: page.adjustable
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: keyDialog.open()
+                                    onClicked: {
+                                        page.pttCapturing = true;
+                                        pttKeyButton.forceActiveFocus();
+                                    }
                                 }
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: qsTr("点左侧按键，按下想用的键；按住它说话，松开后自动转换。不要和游戏或 VRChat 的发言键设为同一个。")
+                                text: qsTr("点左侧按键，直接按下想用的键或组合键；按住它说话，松开后自动转换。不要和游戏或 VRChat 用同一个组合键。")
                                 color: T.Theme.secondary
                                 font.pixelSize: T.Theme.fontMeta
                                 wrapMode: Text.Wrap

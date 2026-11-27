@@ -3,7 +3,7 @@
 from contextlib import ExitStack
 from dataclasses import dataclass
 from math import ceil, isfinite
-from threading import Event, Lock
+from threading import Event, Lock, Thread
 from time import monotonic
 
 import numpy as np
@@ -96,6 +96,22 @@ class PttSession:
     def _status(self, phase, message):
         self.emit("sentence", {"phase": phase, "message": message})
 
+    def _convert_with_progress(self, pcm):
+        started = monotonic()
+        stop = Event()
+
+        def report():
+            while not stop.wait(1):
+                self._status("converting", f"正在转换 {monotonic() - started:.0f} 秒")
+
+        thread = Thread(target=report, name="ptt-convert-status", daemon=True)
+        thread.start()
+        try:
+            return self.convert(pcm), monotonic() - started
+        finally:
+            stop.set()
+            thread.join(1)
+
     def press(self, at):
         with self.lock:
             if self.cancelled.is_set() or self.capture_end is None:
@@ -150,7 +166,7 @@ class PttSession:
     def run(self, input_device, output_device, monitor_device, ready, *, osc, key):
         outputs = []
         with ExitStack() as stack:
-            control = stack.enter_context(osc)
+            control = stack.enter_context(osc) if osc is not None else None
             for device in dict.fromkeys((output_device, monitor_device)):
                 if device is None:
                     continue
@@ -158,7 +174,8 @@ class PttSession:
                 stream = stack.enter_context(self.audio.playback(device, sink.fill, timestamped=True))
                 outputs.append((stream, sink))
             capture = stack.enter_context(self.audio.capture(input_device, self.receive, timestamped=True))
-            control.set_muted(True, self.cancelled)
+            if control is not None:
+                control.set_muted(True, self.cancelled)
             deadline = monotonic() + 2
             while self.capture_end is None:
                 if self.cancelled.wait(0.01):
@@ -174,7 +191,7 @@ class PttSession:
         shown_recording = None
         while not self.cancelled.is_set():
             if not capture.active or any(not stream.active for stream, _ in outputs):
-                raise RuntimeError("游戏发言设备已断开，请刷新设备后重试。")
+                raise RuntimeError("发言设备已断开，请刷新设备后重试。")
             if not listener.active:
                 raise RuntimeError("发言键监听中断，请重新开始。")
             self.updated.clear()
@@ -188,10 +205,10 @@ class PttSession:
                         shown_recording = None
                         continue
                     if len(pcm):
-                        self._status("converting", "正在转换，完成后自动发送")
-                        converted = self.convert(pcm)
+                        self._status("converting", "正在转换 0 秒")
+                        converted, elapsed = self._convert_with_progress(pcm)
                         if not self.cancelled.is_set():
-                            self._send(outputs, control, converted, len(pcm))
+                            self._send(outputs, control, converted, len(pcm), elapsed)
                     self._status("waiting", f"按住 {listener.label} 发言")
                 finally:
                     with self.lock:
@@ -203,13 +220,15 @@ class PttSession:
             else:
                 self.updated.wait(0.02)
 
-    def _send(self, outputs, control, pcm, expected):
+    def _send(self, outputs, control, pcm, expected, elapsed=0.0):
         if pcm is None or pcm.shape != (expected,) or not np.isfinite(pcm).all():
             raise RuntimeError("本句变声结果不完整，系统未发送音频。")
-        control.set_muted(False, self.cancelled)
-        if self.cancelled.wait(GAME_LEAD_SECONDS):
-            return
-        self._status("playing", "正在向游戏播放变声")
+        if control is not None:
+            control.set_muted(False, self.cancelled)
+            if self.cancelled.wait(GAME_LEAD_SECONDS):
+                return
+        target = "正在向游戏播放" if control is not None else "正在送出"
+        self._status("playing", f"转换用时 {elapsed:.1f} 秒，{target}")
         for _, sink in outputs:
             sink.load(pcm)
         deadline = monotonic() + expected / RATE + 3
@@ -218,9 +237,10 @@ class PttSession:
                 if self.cancelled.is_set():
                     return
                 if not stream.active or monotonic() >= deadline:
-                    raise RuntimeError("游戏发言播放中断，请检查虚拟麦克风。")
+                    raise RuntimeError("发言播放中断，请检查虚拟麦克风。")
             if sink.underflow:
-                raise RuntimeError("游戏发言播放出现缺样，本句可能不完整。")
+                raise RuntimeError("发言播放出现缺样，本句可能不完整。")
         tail_at = max(sink.drained_at for _, sink in outputs)
         if not self.cancelled.wait(max(0, tail_at - monotonic()) + GAME_TAIL_SECONDS):
-            control.set_muted(True, self.cancelled)
+            if control is not None:
+                control.set_muted(True, self.cancelled)
