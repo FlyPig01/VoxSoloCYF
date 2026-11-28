@@ -341,9 +341,13 @@ class PttSession:
             self._status("waiting", f"按住 {key.label} 发言")
             self.worker = Thread(target=self._worker, name="ptt-segments", daemon=True)
             self.worker.start()
-            while not self.cancelled.is_set() and not self.released.is_set():
-                if not capture.active or not listener.active:
-                    raise RuntimeError("录音设备或发言键已中断，请重新开始。")
+            while not self.cancelled.is_set():
+                if self.released.is_set():
+                    break
+                if not capture.active:
+                    raise RuntimeError("麦克风采集中断，请检查音频设备后重试。")
+                if not listener.active:
+                    raise RuntimeError("发言键监听中断，请重新开始。")
                 self.released.wait(0.02)
             if self.cancelled.is_set():
                 return

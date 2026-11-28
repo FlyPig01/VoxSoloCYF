@@ -68,6 +68,19 @@ class FrontendActionTests(unittest.TestCase):
         bridge.setVoice("ssb0009")
         self.assertEqual(bridge.voiceId, "ssb1711")
 
+    def test_error_message_is_not_overwritten_by_device_stage(self):
+        self.bridge._connected = True
+        self.bridge._state = "error"
+        self.bridge._message = "麦克风采集中断，请检查音频设备后重试。"
+        self.bridge._on_message({"event": "stage", "data": {
+            "status": "running", "stage": "devices", "message": "正在检查音频设备…",
+        }})
+        self.assertEqual(self.bridge.message, "麦克风采集中断，请检查音频设备后重试。")
+        self.bridge._on_message({"event": "status", "data": {
+            "state": "error", "message": "发言键监听中断，请重新开始。",
+        }})
+        self.assertEqual(self.bridge.message, "发言键监听中断，请重新开始。")
+
     def test_empty_voice_catalog_disables_live(self):
         self.bridge._restore_voices({"voices": []})
         self.assertEqual(self.bridge.voiceId, "")

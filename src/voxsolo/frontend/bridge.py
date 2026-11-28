@@ -523,7 +523,8 @@ class StudioBridge(QObject):
                 except ValueError:
                     log.warning("session=%s worker sent unknown state %r", self._session_id, data.get("state"))
                     return
-                self._message = user_message(data.get("message", self._message))
+                if data.get("state") == "error" or self._state != "error":
+                    self._message = user_message(data.get("message", self._message))
                 self._busy_operation = data.get("operation", self._busy_operation)
                 if self._state in ("idle", "error"):
                     if self._file.operation in FILE_OPERATIONS and previous_operation == self._file.operation:
@@ -573,8 +574,9 @@ class StudioBridge(QObject):
                             and data.get("stage") in ("file_read", "model_load", "warmup", "file_convert")):
                         timeout = 185 if data["stage"] in ("model_load", "file_convert") else 150
                         self._operation_deadline = monotonic() + timeout
-                    self._message = user_message(data["message"])
-                    self.changed.emit()
+                    if self._state != "error":
+                        self._message = user_message(data["message"])
+                        self.changed.emit()
             elif event == "error":
                 self._set_state(UiState.ERROR)
                 self._message = user_message(data.get("message", "声音处理失败。"))
