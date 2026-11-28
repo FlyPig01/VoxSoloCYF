@@ -280,7 +280,9 @@ class PttSession:
                 if self.failed:
                     raise RuntimeError(self.failed)
                 if self.done.is_set() and self.ready.empty():
-                    raise RuntimeError("没有可播放的音频段。")
+                    # A tap or a silent press has no segment; that is not a
+                    # session failure.  Return to waiting for the next press.
+                    break
         if first is None:
             return
         # Open the game microphone before starting the output stream, then give
