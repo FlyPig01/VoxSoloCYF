@@ -386,7 +386,7 @@ class Worker:
         from voxsolo.backend.vrchat_osc import VrchatOsc
 
         voice = self.get_voice(args.get("voice_id", DEFAULT_VOICE))
-        key = PttKey(args.get("ptt_key", "F8"))
+        key_label = PttKey(args.get("ptt_key", "F8")).label
         engine = self.prepare_ptt_engine()
         if engine is None:
             return
@@ -409,18 +409,26 @@ class Worker:
                         pcm, RATE, reference, self.cancelled, progress, pitch=FilePitch(),
                     )
 
-            self.session = PttSession(self.audio, convert, self.cancelled, self.emit)
-            try:
-                self.session.run(
-                    args["input"], args["output"], args.get("monitor"),
-                    lambda: self.status("running", f"按住 {key.label} 发言"),
-                    osc=nullcontext(osc) if osc is not None else None, key=key,
-                )
-            except InterruptedError:
-                if not self.cancelled.is_set():
-                    raise
-            finally:
-                self.session = None
+            # One "start" owns a continuous PTT session.  Each utterance opens
+            # its own capture/listener, then returns to waiting for the next
+            # press; the engine and OSC connection stay alive.
+            while not self.cancelled.is_set():
+                key = PttKey(args.get("ptt_key", "F8"))
+                self.session = PttSession(self.audio, convert, self.cancelled, self.emit)
+                try:
+                    self.session.run(
+                        args["input"], args["output"], args.get("monitor"),
+                        lambda: self.status("running", f"按住 {key_label} 发言"),
+                        osc=nullcontext(osc) if osc is not None else None, key=key,
+                    )
+                except InterruptedError:
+                    if not self.cancelled.is_set():
+                        raise
+                finally:
+                    self.session = None
+                if self.cancelled.is_set():
+                    break
+                self.status("running", f"按住 {key_label} 发言")
         finally:
             if osc is not None:
                 osc.__exit__(None, None, None)
