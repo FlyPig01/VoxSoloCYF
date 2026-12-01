@@ -46,6 +46,11 @@ Item {
     Accessible.description: metaText
     Accessible.selected: selected
 
+    HoverHandler {
+        id: hover
+        cursorShape: row.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
+    }
+
     Rectangle {
         id: highlight
         anchors.fill: parent
@@ -55,7 +60,7 @@ Item {
         anchors.bottomMargin: 5
         radius: 10
         color: row.selected ? T.Theme.rowSelected
-            : rowMouse.containsMouse && row.interactive ? T.Theme.rowHover : "transparent"
+            : hover.hovered && row.interactive ? T.Theme.rowHover : "transparent"
         Behavior on color { ColorAnimation { duration: 120 } }
     }
 
@@ -80,13 +85,10 @@ Item {
         color: T.Theme.divider
     }
 
-    MouseArea {
-        id: rowMouse
-        anchors.fill: parent
+    TapHandler {
         enabled: row.interactive
-        hoverEnabled: true
-        cursorShape: row.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: {
+        acceptedButtons: Qt.LeftButton
+        onTapped: {
             row.forceActiveFocus();
             row.useRequested();
         }
