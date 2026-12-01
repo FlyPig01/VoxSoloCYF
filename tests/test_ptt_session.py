@@ -59,6 +59,7 @@ class SegmentedPttTests(unittest.TestCase):
         self.assertGreater(len(first), 0)
         self.assertGreater(session.segments_made, 0)
         session.release(8.0)
+        session.capture_drained.set()
         session.worker.join(2)
         self.assertTrue(session.done.is_set())
 

@@ -46,11 +46,6 @@ Item {
     Accessible.description: metaText
     Accessible.selected: selected
 
-    HoverHandler {
-        id: hover
-        cursorShape: row.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
-    }
-
     Rectangle {
         id: highlight
         anchors.fill: parent
@@ -60,7 +55,7 @@ Item {
         anchors.bottomMargin: 5
         radius: 10
         color: row.selected ? T.Theme.rowSelected
-            : hover.hovered && row.interactive ? T.Theme.rowHover : "transparent"
+            : rowMouse.containsMouse && row.interactive ? T.Theme.rowHover : "transparent"
         Behavior on color { ColorAnimation { duration: 120 } }
     }
 
@@ -86,8 +81,11 @@ Item {
     }
 
     MouseArea {
+        id: rowMouse
         anchors.fill: parent
         enabled: row.interactive
+        hoverEnabled: true
+        cursorShape: row.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: {
             row.forceActiveFocus();
             row.useRequested();

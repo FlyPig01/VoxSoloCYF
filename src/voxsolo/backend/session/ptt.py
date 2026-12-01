@@ -21,6 +21,7 @@ SILENCE_MIN_SECONDS = 0.15
 SILENCE_FLOOR_FACTOR = 2.5
 SILENCE_ABSOLUTE_FLOOR = 0.0015
 EDGE_FADE_SECONDS = 0.005
+RELEASE_DRAIN_SECONDS = 0.15
 GAME_LEAD_SECONDS = 0.15
 GAME_TAIL_SECONDS = 0.25
 
@@ -106,6 +107,7 @@ class PttSession:
         self.capture_end = None
         self.pcm = np.empty(MAX_RECORDING_SECONDS * RATE, dtype=np.float32)
         self.released = Event()
+        self.capture_drained = Event()
         self.done = Event()
         self.failed = ""
         self.ready = Queue()
@@ -212,6 +214,11 @@ class PttSession:
                     recording = self.recording
                     samples = recording.samples if recording is not None else 0
                     released = self.released.is_set()
+                    drained = self.capture_drained.is_set()
+                if released and not drained:
+                    self.updated.wait(0.02)
+                    self.updated.clear()
+                    continue
                 if recording is not None and recording.error:
                     self.failed = recording.error
                     return
@@ -353,6 +360,10 @@ class PttSession:
                 self.released.wait(0.02)
             if self.cancelled.is_set():
                 return
+            # Keep the input stream alive briefly after the key is released so
+            # the last capture callback is included in the final segment.
+            if not self.cancelled.wait(RELEASE_DRAIN_SECONDS):
+                self.capture_drained.set()
             self._play(stack, output_device, monitor_device, control)
 
 
