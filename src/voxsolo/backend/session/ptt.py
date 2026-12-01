@@ -1,5 +1,6 @@
 """Record one PTT utterance, convert it during recording, and play it after release."""
 
+import logging
 from contextlib import ExitStack
 from dataclasses import dataclass
 from math import ceil, isfinite
@@ -11,6 +12,8 @@ import numpy as np
 
 from voxsolo.backend.audio.wasapi import RATE
 
+log = logging.getLogger("voxsolo.worker.ptt")
+
 MAX_RECORDING_SECONDS = 60
 MIN_SEGMENT_SECONDS = 3.0
 FIRST_SEGMENT_MAX_SECONDS = 4.0
@@ -21,7 +24,7 @@ SILENCE_MIN_SECONDS = 0.15
 SILENCE_FLOOR_FACTOR = 2.5
 SILENCE_ABSOLUTE_FLOOR = 0.0015
 EDGE_FADE_SECONDS = 0.005
-RELEASE_DRAIN_SECONDS = 0.15
+RELEASE_DRAIN_MAX_SECONDS = 0.5
 GAME_LEAD_SECONDS = 0.15
 GAME_TAIL_SECONDS = 0.25
 
@@ -105,6 +108,7 @@ class PttSession:
         self.updated = Event()
         self.recording = None
         self.capture_end = None
+        self.release_end = None
         self.pcm = np.empty(MAX_RECORDING_SECONDS * RATE, dtype=np.float32)
         self.released = Event()
         self.capture_drained = Event()
@@ -128,6 +132,7 @@ class PttSession:
 
     def release(self, at):
         with self.lock:
+            self.release_end = at
             if self.recording is not None and self.recording.end is None:
                 self.recording.end = at
         self.released.set()
@@ -269,6 +274,9 @@ class PttSession:
                     raise RuntimeError("分段转换没有返回音频。")
                 self.ready.put(converted)
                 self.segments_made = index + 1
+                log.info("PTT segment ready index=%d frames=%d ready=%d released=%s drained=%s",
+                         index + 1, len(converted), self.ready.qsize(),
+                         self.released.is_set(), self.capture_drained.is_set())
                 index += 1
                 if released and segment_start >= samples:
                     break
@@ -291,7 +299,9 @@ class PttSession:
                     # session failure.  Return to waiting for the next press.
                     break
         if first is None:
+            log.info("PTT playback skipped: no segment ready")
             return
+        log.info("PTT playback first frames=%d ready=%d", len(first), self.ready.qsize())
         # Open the game microphone before starting the output stream, then give
         # VRChat the same lead the whole-utterance path used.
         if control is not None:
@@ -322,8 +332,10 @@ class PttSession:
                 if self.done.is_set() and self.ready.empty():
                     break
                 continue
+            log.info("PTT playback add frames=%d ready=%d", len(segment), self.ready.qsize())
             for _, target in outputs:
                 target.add(segment)
+        log.info("PTT playback close: done=%s ready=%d failed=%r", self.done.is_set(), self.ready.qsize(), self.failed)
         for _, target in outputs:
             target.close()
         deadline = monotonic() + MAX_RECORDING_SECONDS + 5
@@ -333,6 +345,7 @@ class PttSession:
                     return
                 if not stream.active or monotonic() >= deadline:
                     raise RuntimeError("分段播放中断，请检查音频设备。")
+            log.info("PTT playback finished: underflow=%s", target.underflow)
             if target.underflow:
                 self._status("warning", "分段播放缓冲不足，可能有短暂空隙。")
         if not self.cancelled.wait(GAME_TAIL_SECONDS):
@@ -360,9 +373,23 @@ class PttSession:
                 self.released.wait(0.02)
             if self.cancelled.is_set():
                 return
-            # Keep the input stream alive briefly after the key is released so
-            # the last capture callback is included in the final segment.
-            if not self.cancelled.wait(RELEASE_DRAIN_SECONDS):
+            # Release is timestamped by the key listener. Keep the input open
+            # until capture has delivered audio through that instant; this is
+            # deterministic instead of an arbitrary sleep.
+            deadline = monotonic() + RELEASE_DRAIN_MAX_SECONDS
+            while not self.cancelled.is_set():
+                with self.lock:
+                    capture_end = self.capture_end
+                    release_end = self.release_end
+                if capture_end is not None and release_end is not None and capture_end >= release_end:
+                    break
+                if monotonic() >= deadline:
+                    log.warning("PTT release drain timed out: capture_end=%r release_end=%r",
+                                capture_end, release_end)
+                    break
+                self.updated.wait(0.01)
+                self.updated.clear()
+            if not self.cancelled.is_set():
                 self.capture_drained.set()
             self._play(stack, output_device, monitor_device, control)
 

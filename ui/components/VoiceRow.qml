@@ -59,9 +59,7 @@ Item {
         anchors.topMargin: 5
         anchors.bottomMargin: 5
         radius: 10
-        color: row.selected ? T.Theme.rowSelected
-            : hover.hovered && row.interactive ? T.Theme.rowHover : "transparent"
-        Behavior on color { ColorAnimation { duration: 120 } }
+        color: row.selected ? T.Theme.rowSelected : "transparent"
     }
 
     Rectangle {
